@@ -36,6 +36,9 @@ int main() {
     CHECK(first && second && third && fourth);
     CHECK(first->land == 10'000);
     CHECK(db.findByToken("key1")->land == 10'000);
+    const std::vector<std::string> starting = {"forestry", "farm"};
+    CHECK(first->factories == starting);
+    CHECK(db.findByToken("key2")->factories == starting);
     CHECK(first->good == "wood");
     CHECK(second->good == "bread");
     CHECK(third->good == "iron");

@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct sqlite3;
 
@@ -12,11 +13,26 @@ inline constexpr const char *kGoods[] = {"wood", "bread", "iron"};
 // Land is in square metres. New players get one hectare.
 inline constexpr std::int64_t kStartingLand = 10'000;
 
+struct FactoryType {
+    const char *kind;  // as stored in the database
+    const char *name;
+    const char *produces;
+};
+
+inline constexpr FactoryType kFactoryTypes[] = {
+    {"forestry", "Forestry", "wood"},
+    {"farm", "Farm", "grain"},
+};
+
+// What a new player gets.
+inline constexpr const char *kStartingFactories[] = {"forestry", "farm"};
+
 struct User {
     std::int64_t id = 0;
     std::string name;
     std::string good;
     std::int64_t land = 0;
+    std::vector<std::string> factories;  // one kind per factory, oldest first
 };
 
 // All access to the database. Use from one thread only.

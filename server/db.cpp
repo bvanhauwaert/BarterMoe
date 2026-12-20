@@ -61,6 +61,7 @@ Database::Database(const std::string &path) {
     }
     sqlite3_busy_timeout(db_, 2000);
     exec("PRAGMA journal_mode = WAL");
+    exec("PRAGMA foreign_keys = ON");
     exec(R"sql(
         CREATE TABLE IF NOT EXISTS users (
             id        INTEGER PRIMARY KEY,
@@ -69,6 +70,12 @@ Database::Database(const std::string &path) {
             good      TEXT NOT NULL,
             land      INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS factories (
+            id      INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            kind    TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS factories_by_user ON factories(user_id);
     )sql");
 }
 
@@ -97,13 +104,33 @@ std::optional<User> Database::createUser(std::string_view name, std::string_view
         }
     }
 
-    Statement insert(db_, "INSERT INTO users (name, token_key, good, land) VALUES (?, ?, ?, ?)");
-    insert.bind(name).bind(tokenKey).bind(rarest).bind(kStartingLand).step();
+    // All or nothing, so that no player ends up without their factories.
+    exec("BEGIN");
+    try {
+        Statement insert(db_,
+                         "INSERT INTO users (name, token_key, good, land) VALUES (?, ?, ?, ?)");
+        insert.bind(name).bind(tokenKey).bind(rarest).bind(kStartingLand).step();
+
+        const std::int64_t userId = sqlite3_last_insert_rowid(db_);
+        for (const char *kind : kStartingFactories) {
+            Statement factory(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
+            factory.bind(userId).bind(kind).step();
+        }
+        exec("COMMIT");
+    } catch (...) {
+        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+        throw;
+    }
     return findByToken(tokenKey);
 }
 
 std::optional<User> Database::findByToken(std::string_view tokenKey) {
     Statement query(db_, "SELECT id, name, good, land FROM users WHERE token_key = ?");
     if (!query.bind(tokenKey).step()) return std::nullopt;
-    return User{query.number(0), query.text(1), query.text(2), query.number(3)};
+    User user{query.number(0), query.text(1), query.text(2), query.number(3), {}};
+
+    Statement factories(db_, "SELECT kind FROM factories WHERE user_id = ? ORDER BY id");
+    factories.bind(user.id);
+    while (factories.step()) user.factories.push_back(factories.text(0));
+    return user;
 }

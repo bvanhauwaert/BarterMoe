@@ -18,6 +18,14 @@ function showGame(user) {
   form.hidden = true;
   game.hidden = false;
   $('#land').textContent = `${user.land / 10_000} ha`;
+  $('#factories').replaceChildren(...user.factories.map((factory) => {
+    const item = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = factory.name;
+    item.append(name, `produces ${factory.produces}`);
+    return item;
+  }));
+  $('#no-factories').hidden = user.factories.length > 0;
   connect();
 }
 

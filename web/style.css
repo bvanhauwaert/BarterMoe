@@ -5,6 +5,26 @@ body {
   font-family: system-ui, sans-serif;
 }
 
+h2 {
+  font-size: 1.1rem;
+}
+
+#factories {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+#factories li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 0.5rem;
+}
+
 /* "hidden" must win over the display rules below. */
 [hidden] {
   display: none !important;

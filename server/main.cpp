@@ -84,7 +84,17 @@ std::string tokenCookie(const Server &server, std::string_view token) {
 }
 
 json describe(const User &user) {
-    return {{"name", user.name}, {"good", user.good}, {"land", user.land}};
+    json factories = json::array();
+    for (const std::string &kind : user.factories) {
+        for (const FactoryType &type : kFactoryTypes) {
+            if (kind == type.kind)
+                factories.push_back({{"name", type.name}, {"produces", type.produces}});
+        }
+    }
+    return {{"name", user.name},
+            {"good", user.good},
+            {"land", user.land},
+            {"factories", std::move(factories)}};
 }
 
 void reply(Response *res, const char *status, const json &body, const std::string &setCookie = {}) {
