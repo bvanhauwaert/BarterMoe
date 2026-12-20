@@ -10,7 +10,7 @@
 #   BOT_DELAY        longest pause between offers, in seconds (default 15)
 
 kinds=(forestry farm goldmine)
-goods=(wood grain gold)
+goods=(wood grain gold bread)
 
 kind=${1:-${kinds[RANDOM % ${#kinds[@]}]}}
 name=${2:-bot_$kind}

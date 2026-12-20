@@ -5,10 +5,28 @@
 
 namespace {
 
+// A factory that lacks some of what it needs makes as much as it can.
+void run(const Factory &factory, const FactoryType &type, Holdings &player,
+         std::int64_t seconds) {
+    mpz_class made = production(factory.level, seconds);
+    if (type.consumes) {
+        const auto held = player.inventory.find(type.consumes);
+        if (held == player.inventory.end()) return;
+        const mpz_class enoughFor = held->second / type.perProduct;
+        if (enoughFor < made) made = enoughFor;
+        held->second -= made * type.perProduct;
+    }
+    if (made > 0) player.inventory[type.produces] += made;
+}
+
 void produce(Holdings &player, std::int64_t seconds) {
-    for (const Factory &factory : player.factories) {
-        const FactoryType *type = findFactoryType(factory.kind);
-        if (type) player.inventory[type->produces] += production(factory.level, seconds);
+    // Those that need nothing go first, so their goods can be used at once.
+    for (const bool consumers : {false, true}) {
+        for (const Factory &factory : player.factories) {
+            const FactoryType *type = findFactoryType(factory.kind);
+            if (type && (type->consumes != nullptr) == consumers)
+                run(factory, *type, player, seconds);
+        }
     }
 }
 

@@ -183,8 +183,15 @@ std::optional<User> Database::findById(std::int64_t userId) {
 }
 
 void Database::addFactory(std::int64_t userId, std::string_view kind) {
+    Transaction transaction(db_);
     Statement insert(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
     insert.bind(userId).bind(kind).step();
+
+    const FactoryType *type = findFactoryType(kind);
+    if (type && type->startingStock > 0)
+        setAmount(userId, type->consumes,
+                  amountOf(userId, type->consumes) + type->startingStock);
+    transaction.commit();
 }
 
 void Database::update(const std::function<void(World &)> &change) {

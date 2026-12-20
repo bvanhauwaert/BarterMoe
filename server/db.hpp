@@ -58,6 +58,7 @@ public:
     // Looks a player up by what tokenKey() made of their token.
     std::optional<User> findByToken(std::string_view tokenKey);
     std::optional<User> findById(std::int64_t userId);
+    // Also hands over the starting stock of a factory that needs one.
     void addFactory(std::int64_t userId, std::string_view kind);
     // Pays for the next level, and moves the factory up to it.
     Upgrade upgradeFactory(std::int64_t userId, std::int64_t factoryId);

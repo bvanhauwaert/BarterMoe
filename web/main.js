@@ -70,9 +70,11 @@ function renderFactory(factory) {
   set('strong', factory.name);
   set('summary span', `level ${factory.level}`);
   set('.level', factory.level);
-  set('.rate', `${formatAmount(factory.rate)} ${factory.produces} per second`);
+  const { uses } = factory;
+  set('.rate', `${formatAmount(factory.rate)} ${factory.produces} per second`
+    + (uses ? `, using ${formatAmount(uses.amount)} ${uses.good}` : ''));
   set('.cost', factory.cost
-    .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(' and '));
+    .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(', '));
   item.querySelector('button').disabled = !factory.canUpgrade;
 }
 
@@ -120,7 +122,8 @@ function connect() {
     // Only the first message lists these. Filling the box once keeps the choice.
     if (message.factoryTypes) {
       buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(
-        ({ kind, name, produces }) => new Option(`${name} (produces ${produces})`, kind)));
+        ({ kind, name, produces, consumes }) => new Option(
+          `${name} (produces ${produces}${consumes ? ` from ${consumes}` : ''})`, kind)));
     }
   });
 

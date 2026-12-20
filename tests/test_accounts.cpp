@@ -195,10 +195,11 @@ int main() {
         const auto other = works.createUser("vic", "v")->id;
         works.addFactory(id, "goldmine");
         const auto mine = works.findById(id)->factories[0].id;
-        const auto give = [&](int wood, int grain) {
+        const auto give = [&](int wood, int grain, int bread = 10000) {
             works.update([&](World &world) {
                 world[id].inventory["wood"] = wood;
                 world[id].inventory["grain"] = grain;
+                world[id].inventory["bread"] = bread;
             });
         };
         const auto held = [&](const char *good) { return works.findById(id)->inventory.at(good); };
@@ -220,6 +221,42 @@ int main() {
         CHECK(held("gold") == "22");  // 2.25 a second, rounded down for the 10
 
         CHECK(upgradeCost(*findFactoryType("farm"), 4) == 800);
+    }
+
+    // A bakery turns two grain into one bread.
+    {
+        World kitchen;
+        kitchen[1].factories.push_back({1, "bakery"});
+        simulate(kitchen, 10);
+        CHECK(kitchen[1].inventory.empty());  // no grain, no bread
+
+        kitchen[1].inventory["grain"] = 7;
+        simulate(kitchen, 2);
+        CHECK(kitchen[1].inventory.at("grain") == 3 && kitchen[1].inventory.at("bread") == 2);
+        simulate(kitchen, 10);  // only enough for one more
+        CHECK(kitchen[1].inventory.at("grain") == 1 && kitchen[1].inventory.at("bread") == 3);
+
+        // A higher level uses and makes more: 2 bread from 4 grain at level 3.
+        kitchen[1].factories[0].level = 3;
+        kitchen[1].inventory["grain"] = 10;
+        simulate(kitchen, 1);
+        CHECK(kitchen[1].inventory.at("grain") == 6 && kitchen[1].inventory.at("bread") == 5);
+
+        // A farm's grain can be baked in the same tick.
+        kitchen[2].factories = {{2, "bakery"}, {3, "farm"}, {4, "farm"}};
+        simulate(kitchen, 1);
+        CHECK(kitchen[2].inventory.at("bread") == 1 && kitchen[2].inventory.at("grain") == 0);
+    }
+
+    // A new bakery comes with grain, or its owner could never start.
+    {
+        Database town(":memory:");
+        const auto id = town.createUser("bea", "b")->id;
+        town.addFactory(id, "bakery");
+        CHECK(town.findById(id)->inventory.at("grain") == "200");
+        const auto farmer = town.createUser("fay", "f")->id;
+        town.addFactory(farmer, "farm");
+        CHECK(town.findById(farmer)->inventory.empty());
     }
 
     // A database from before factories, with a single good per player, still opens.

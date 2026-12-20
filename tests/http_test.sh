@@ -79,7 +79,7 @@ build 401 "build without account" farm
 build 400 "build unknown factory" castle -b "$jar"
 expect 415 "build by form post" -b "$jar" -d 'kind=farm' "$base/api/factories"
 build 200 "build a forestry" forestry -b "$jar"
-body_has '"canUpgrade":false,"cost":\[{"amount":"100","good":"wood"},{"amount":"100","good":"grain"}\]'
+body_has '"canUpgrade":false,"cost":\[{"amount":"100","good":"wood"},{"amount":"100","good":"grain"},{"amount":"100","good":"bread"}\]'
 body_has '"level":1,"name":"Forestry","produces":"wood","rate":"1"'
 body_has '"freeLand":0'
 build 409 "build without free land" farm -b "$jar"

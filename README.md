@@ -21,7 +21,10 @@ Then open http://localhost:3000.
 
 Opening a factory shows its level, what it makes and what the next level costs.
 Each level makes half as much again, rounded down to whole goods per second.
-Upgrading consumes wood and grain, never gold: 100 of each at first, times the
+A bakery turns every two grain into one bread, and makes less or nothing when
+there is not enough grain. A new bakery comes with 200 grain to get started.
+
+Upgrading consumes wood, grain and bread, never gold: 100 of each at first, times the
 factory's hardness (2, or 50 for the gold mine) for every level after that.
 
 ## Artificial players
