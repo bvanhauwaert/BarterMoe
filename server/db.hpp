@@ -9,10 +9,14 @@ struct sqlite3;
 
 inline constexpr const char *kGoods[] = {"wood", "bread", "iron"};
 
+// Land is in square metres. New players get one hectare.
+inline constexpr std::int64_t kStartingLand = 10'000;
+
 struct User {
     std::int64_t id = 0;
     std::string name;
     std::string good;
+    std::int64_t land = 0;
 };
 
 // All access to the database. Use from one thread only.

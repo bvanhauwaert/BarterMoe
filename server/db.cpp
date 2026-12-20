@@ -26,6 +26,10 @@ public:
             fail(db_);
         return *this;
     }
+    Statement &bind(std::int64_t number) {
+        if (sqlite3_bind_int64(stmt_, ++index_, number) != SQLITE_OK) fail(db_);
+        return *this;
+    }
 
     // True if there is a row to read.
     bool step() {
@@ -62,7 +66,8 @@ Database::Database(const std::string &path) {
             id        INTEGER PRIMARY KEY,
             name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
             token_key TEXT NOT NULL UNIQUE,
-            good      TEXT NOT NULL
+            good      TEXT NOT NULL,
+            land      INTEGER NOT NULL
         );
     )sql");
 }
@@ -92,13 +97,13 @@ std::optional<User> Database::createUser(std::string_view name, std::string_view
         }
     }
 
-    Statement insert(db_, "INSERT INTO users (name, token_key, good) VALUES (?, ?, ?)");
-    insert.bind(name).bind(tokenKey).bind(rarest).step();
+    Statement insert(db_, "INSERT INTO users (name, token_key, good, land) VALUES (?, ?, ?, ?)");
+    insert.bind(name).bind(tokenKey).bind(rarest).bind(kStartingLand).step();
     return findByToken(tokenKey);
 }
 
 std::optional<User> Database::findByToken(std::string_view tokenKey) {
-    Statement query(db_, "SELECT id, name, good FROM users WHERE token_key = ?");
+    Statement query(db_, "SELECT id, name, good, land FROM users WHERE token_key = ?");
     if (!query.bind(tokenKey).step()) return std::nullopt;
-    return User{query.number(0), query.text(1), query.text(2)};
+    return User{query.number(0), query.text(1), query.text(2), query.number(3)};
 }

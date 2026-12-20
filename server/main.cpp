@@ -32,8 +32,7 @@ struct Asset {
 };
 
 struct Player {
-    std::string name;
-    std::string good;
+    User user;
 };
 
 struct Server {
@@ -84,7 +83,9 @@ std::string tokenCookie(const Server &server, std::string_view token) {
            std::to_string(kCookieSeconds) + (server.secureCookies ? "; Secure" : "");
 }
 
-json describe(const User &user) { return {{"name", user.name}, {"good", user.good}}; }
+json describe(const User &user) {
+    return {{"name", user.name}, {"good", user.good}, {"land", user.land}};
+}
 
 void reply(Response *res, const char *status, const json &body, const std::string &setCookie = {}) {
     res->cork([&] {
@@ -195,16 +196,15 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                             if (!user)
                                 return replyError(res, "401 Unauthorized", "Register first.");
                             res->template upgrade<Player>(
-                                {user->name, user->good}, req->getHeader("sec-websocket-key"),
+                                {*user}, req->getHeader("sec-websocket-key"),
                                 req->getHeader("sec-websocket-protocol"),
                                 req->getHeader("sec-websocket-extensions"), context);
                         });
                     },
                 .open =
                     [](auto *ws) {
-                        const Player *player = ws->getUserData();
                         const json hello = {{"type", "hello"},
-                                            {"user", {{"name", player->name}, {"good", player->good}}},
+                                            {"user", describe(ws->getUserData()->user)},
                                             {"goods", kGoods}};
                         ws->send(hello.dump(), uWS::OpCode::TEXT);
                     },

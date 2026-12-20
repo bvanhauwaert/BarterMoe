@@ -34,6 +34,8 @@ int main() {
     const auto third = db.createUser("carol", "key3");
     const auto fourth = db.createUser("dave", "key4");
     CHECK(first && second && third && fourth);
+    CHECK(first->land == 10'000);
+    CHECK(db.findByToken("key1")->land == 10'000);
     CHECK(first->good == "wood");
     CHECK(second->good == "bread");
     CHECK(third->good == "iron");

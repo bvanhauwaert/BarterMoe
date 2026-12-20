@@ -61,6 +61,7 @@ expect 413 "huge body" -H "$json" -d "$(printf '%02000d' 0)" "$base/api/register
 
 expect 200 "register" -c "$jar" -H "$json" -d "$name" "$base/api/register"
 body_has '"good":"wood"'
+body_has '"land":10000'
 expect 409 "name taken" -H "$json" -d "$name" "$base/api/register"
 expect 200 "returning player" -b "$jar" "$base/api/me"
 body_has '"name":"tester"'

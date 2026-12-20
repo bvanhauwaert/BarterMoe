@@ -19,6 +19,7 @@ function showGame(user) {
   game.hidden = false;
   $('#name').textContent = user.name;
   $('#good').textContent = user.good;
+  $('#land').textContent = `${user.land / 10_000} ha`;
   connect();
 }
 
