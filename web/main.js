@@ -88,7 +88,8 @@ function renderFactory(factory) {
   set('.level', factory.level);
   const { uses } = factory;
   set('.rate', `${formatAmount(factory.rate)} ${factory.produces} per second`
-    + (uses ? `, using ${formatAmount(uses.amount)} ${uses.good}` : ''));
+    + (uses ? `, using ${uses.map(({ good, amount }) => `${formatAmount(amount)} ${good}`)
+      .join(' and ')}` : ''));
   set('.cost', factory.cost
     .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(', '));
   item.querySelector('.upgrade').disabled = !factory.canUpgrade;
@@ -146,7 +147,7 @@ function connect() {
     if (message.factoryTypes) {
       buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(
         ({ kind, name, produces, consumes }) => new Option(
-          `${name} (produces ${produces}${consumes ? ` from ${consumes}` : ''})`, kind)));
+          `${name} (produces ${produces}${consumes ? ` from ${consumes.join(' and ')}` : ''})`, kind)));
     }
   });
 

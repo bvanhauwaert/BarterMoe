@@ -18,37 +18,48 @@
 inline constexpr std::int64_t kTickSeconds = 1;
 
 // Every good in the game, in the order the inventory lists them.
-inline constexpr const char *kGoods[] = {"wood", "grain", "gold", "bread"};
+inline constexpr const char *kGoods[] = {"wood", "grain", "gold",   "bread",
+                                         "stone", "planks", "ore", "steel"};
 
 struct FactoryType {
     const char *kind;  // as stored in the database
     const char *name;
     const char *produces;
     int hardness;  // how much dearer each level is than the one before
-    // What it turns into its product, and how many for each one. Null if it
-    // needs nothing.
-    const char *consumes = nullptr;
-    int perProduct = 0;
+    // What an upgrade takes, the same amount of each. Unused places are null.
+    // Gold is never needed.
+    const char *upgradeGoods[3];
+    // What it turns into its product, and how many of each for one. Unused
+    // places are null; a factory that needs nothing has none.
+    struct Ingredient {
+        const char *good;
+        int amount;
+    } consumes[2] = {};
 };
 
 inline constexpr FactoryType kFactoryTypes[] = {
-    {"forestry", "Forestry", "wood", 2},
-    {"farm", "Farm", "grain", 2},
-    {"goldmine", "Gold mine", "gold", 50},
-    {"bakery", "Bakery", "bread", 2, "grain", 2},
+    {"forestry", "Forestry", "wood", 2, {"grain", "stone"}},
+    {"farm", "Farm", "grain", 2, {"wood", "stone"}},
+    {"quarry", "Quarry", "stone", 2, {"wood", "grain"}},
+    {"goldmine", "Gold mine", "gold", 50, {"planks", "stone"}},
+    {"bakery", "Bakery", "bread", 2, {"planks", "stone"}, {{"grain", 2}}},
+    {"sawmill", "Sawmill", "planks", 2, {"stone", "bread"}, {{"wood", 2}}},
+    {"oremine", "Ore mine", "ore", 3, {"planks", "stone", "steel"}},
+    {"smelter", "Smelter", "steel", 4, {"planks", "stone"}, {{"ore", 2}, {"wood", 3}}},
 };
 
-// Upgrading to level 2 takes this much of each of the goods below, and every
-// level after that takes "hardness" times more. Gold is never needed.
+// Upgrading to level 2 takes this much of each good the factory asks for, and
+// every level after that takes "hardness" times more.
 inline constexpr int kUpgradeBase = 100;
-inline constexpr const char *kUpgradeGoods[] = {"wood", "grain", "bread"};
 
 // Land is in square metres. A new player gets one hectare, and no factories.
 inline constexpr std::int64_t kStartingLand = 10'000;
 // Every factory takes up this much.
 inline constexpr std::int64_t kFactoryLand = 10'000;
 
-// Each level makes half as much again: (3/2)^(level-1) per second.
+// Level 1 makes this many per second, and each level half as much again.
+inline constexpr int kBaseProduction = 2;
+
 struct Factory {
     std::int64_t id = 0;
     std::string kind;
@@ -74,7 +85,7 @@ inline mpz_class upgradeCost(const FactoryType &type, int level) {
 inline mpz_class production(int level, std::int64_t seconds) {
     mpz_class made;
     mpz_ui_pow_ui(made.get_mpz_t(), 3, level - 1);
-    made *= static_cast<long>(seconds);
+    made *= static_cast<long>(kBaseProduction * seconds);
     made >>= level - 1;
     return made;
 }

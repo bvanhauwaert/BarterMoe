@@ -9,12 +9,17 @@ namespace {
 void run(const Factory &factory, const FactoryType &type, Holdings &player,
          std::int64_t seconds) {
     mpz_class made = production(factory.level, seconds);
-    if (type.consumes) {
-        const auto held = player.inventory.find(type.consumes);
+    for (const auto &[good, amount] : type.consumes) {
+        if (!good) break;
+        const auto held = player.inventory.find(good);
         if (held == player.inventory.end()) return;
-        const mpz_class enoughFor = held->second / type.perProduct;
+        const mpz_class enoughFor = held->second / amount;
         if (enoughFor < made) made = enoughFor;
-        held->second -= made * type.perProduct;
+    }
+    // Only now is it known how much to take of each.
+    for (const auto &[good, amount] : type.consumes) {
+        if (!good) break;
+        player.inventory[good] -= made * amount;
     }
     if (made > 0) player.inventory[type.produces] += made;
 }
@@ -24,7 +29,7 @@ void produce(Holdings &player, std::int64_t seconds) {
     for (const bool consumers : {false, true}) {
         for (const Factory &factory : player.factories) {
             const FactoryType *type = findFactoryType(factory.kind);
-            if (type && (type->consumes != nullptr) == consumers)
+            if (type && (type->consumes[0].good != nullptr) == consumers)
                 run(factory, *type, player, seconds);
         }
     }

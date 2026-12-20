@@ -20,14 +20,29 @@ Then open http://localhost:3000.
 ## Factories
 
 Opening a factory shows its level, what it makes and what the next level costs.
-Each level makes half as much again, rounded down to whole goods per second.
+A factory makes 2 per second at level 1, and each level half as much again,
+rounded down to whole goods per second.
 A bakery turns every two grain into one bread, and makes less or nothing when
 there is not enough grain. A bakery comes with no grain: buy some, or farm it first and then switch.
 
 Closing a factory frees its land and returns nothing else.
 
-Upgrading consumes wood, grain and bread, never gold: 100 of each at first, times the
-factory's hardness (2, or 50 for the gold mine) for every level after that.
+A sawmill works like the bakery, turning two wood into one plank, and a smelter
+makes one steel out of two ore and three wood.
+
+Upgrading consumes goods, the same amount of each: 100 at first, times the
+factory's hardness for every level after that. Gold is never needed.
+
+| Factory | Upgrade takes | Hardness |
+| --- | --- | --- |
+| Forestry | grain, stone | 2 |
+| Farm | wood, stone | 2 |
+| Quarry | wood, grain | 2 |
+| Bakery | planks, stone | 2 |
+| Sawmill | stone, bread | 2 |
+| Gold mine | planks, stone | 50 |
+| Ore mine | planks, stone, steel | 3 |
+| Smelter | planks, stone | 4 |
 
 ## Artificial players
 
@@ -35,7 +50,7 @@ With the server running, in another terminal:
 
 ```sh
 make bot                 # builds a random factory
-make bot KIND=goldmine   # or forestry, farm
+make bot KIND=goldmine   # or forestry, farm, quarry, oremine
 ```
 
 It offers some of what it holds, produced or bought, every few seconds until you press

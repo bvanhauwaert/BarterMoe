@@ -37,12 +37,12 @@ int main() {
     for (int i = 0; i < 3; ++i) world[1].factories.push_back({i, "forestry"});
     world[2];
     simulate(world, 5);
-    CHECK(world[1].inventory.at("wood") == 15);
+    CHECK(world[1].inventory.at("wood") == 30);
     CHECK(!world[1].inventory.count("grain"));
     CHECK(world[2].inventory.empty());
     for (int i = 3; i < 5; ++i) world[2].factories.push_back({i, "goldmine"});
     simulate(world, 5);
-    CHECK(world[2].inventory.at("gold") == 10);
+    CHECK(world[2].inventory.at("gold") == 20);
 
     Database db(":memory:");
     const auto first = db.createUser("Alice", "key1");
@@ -60,9 +60,9 @@ int main() {
     db.update(oneSecond);
     db.update(oneSecond);
     db.update([](World &world) { simulate(world, 5); });
-    CHECK(db.findById(first->id)->inventory.at("wood") == "7");
+    CHECK(db.findById(first->id)->inventory.at("wood") == "14");
     CHECK(!db.findById(first->id)->inventory.count("grain"));
-    CHECK(db.findById(second->id)->inventory.at("grain") == "14");
+    CHECK(db.findById(second->id)->inventory.at("grain") == "28");
 
     CHECK(!db.createUser("ALICE", "key5"));
     CHECK(db.findByToken("key1") && db.findByToken("key1")->name == "Alice");
@@ -81,7 +81,7 @@ int main() {
         const auto ben = market.createUser("ben", "b")->id;
         market.addFactory(ann, "forestry");
         market.addFactory(ben, "farm");
-        market.update([](World &world) { simulate(world, 100); });
+        market.update([](World &world) { simulate(world, 50); });
         const auto held = [&](std::int64_t id, const char *good) {
             const auto inventory = market.findById(id)->inventory;
             const auto it = inventory.find(good);
@@ -135,7 +135,7 @@ int main() {
         market.addFactory(ann, "forestry");
         market.addFactory(ben, "farm");
         market.addFactory(cat, "farm");
-        market.update([](World &world) { simulate(world, 100); });
+        market.update([](World &world) { simulate(world, 50); });
         const auto held = [&](std::int64_t id, const char *good) {
             const auto inventory = market.findById(id)->inventory;
             const auto it = inventory.find(good);
@@ -187,30 +187,31 @@ int main() {
     // Upgrading factories.
     {
         // Half as much again per level, and what is left over is lost.
-        CHECK(production(1, 1) == 1 && production(2, 1) == 1 && production(3, 1) == 2);
-        CHECK(production(2, 5) == 7);
+        CHECK(production(1, 1) == 2 && production(2, 1) == 3 && production(3, 1) == 4);
+        CHECK(production(2, 5) == 15);
 
         Database works(":memory:");
         const auto id = works.createUser("uma", "u")->id;
         const auto other = works.createUser("vic", "v")->id;
         works.addFactory(id, "goldmine");
         const auto mine = works.findById(id)->factories[0].id;
-        const auto give = [&](int wood, int grain, int bread = 10000) {
+        // A gold mine takes planks and stone.
+        const auto give = [&](int planks, int stone) {
             works.update([&](World &world) {
-                world[id].inventory["wood"] = wood;
-                world[id].inventory["grain"] = grain;
-                world[id].inventory["bread"] = bread;
+                world[id].inventory["planks"] = planks;
+                world[id].inventory["stone"] = stone;
+                world[id].inventory["wood"] = 7;
             });
         };
         const auto held = [&](const char *good) { return works.findById(id)->inventory.at(good); };
 
-        give(100, 99);  // not enough grain, so no wood is taken either
+        give(100, 99);  // not enough stone, so no planks are taken either
         CHECK(works.upgradeFactory(id, mine) == Upgrade::NotEnough);
-        CHECK(held("wood") == "100" && held("grain") == "99");
+        CHECK(held("planks") == "100" && held("stone") == "99");
         give(150, 100);
         CHECK(works.upgradeFactory(other, mine) == Upgrade::NoSuchFactory);
         CHECK(works.upgradeFactory(id, mine) == Upgrade::Done);
-        CHECK(held("wood") == "50" && held("grain") == "0");
+        CHECK(held("planks") == "50" && held("stone") == "0" && held("wood") == "7");
         CHECK(works.findById(id)->factories[0].level == 2);
 
         give(5000, 4999);  // the gold mine's next level takes 50 times more
@@ -218,7 +219,21 @@ int main() {
         give(5000, 5000);
         CHECK(works.upgradeFactory(id, mine) == Upgrade::Done);
         works.update([](World &world) { simulate(world, 10); });
-        CHECK(held("gold") == "22");  // 2.25 a second, rounded down for the 10
+        CHECK(held("gold") == "45");  // 4.5 a second
+
+        // Every factory asks for goods that exist, and never for gold.
+        for (const FactoryType &type : kFactoryTypes) {
+            CHECK(isGood(type.produces) && type.upgradeGoods[0]);
+            for (const char *good : type.upgradeGoods)
+                CHECK(!good || (isGood(good) && std::string(good) != "gold"));
+        }
+
+        // The sawmill works like the bakery, on wood.
+        World yard;
+        yard[1].factories = {{1, "sawmill"}};
+        yard[1].inventory["wood"] = 5;
+        simulate(yard, 1);
+        CHECK(yard[1].inventory.at("planks") == 2 && yard[1].inventory.at("wood") == 1);
 
         CHECK(upgradeCost(*findFactoryType("farm"), 4) == 800);
     }
@@ -231,21 +246,21 @@ int main() {
         CHECK(kitchen[1].inventory.empty());  // no grain, no bread
 
         kitchen[1].inventory["grain"] = 7;
-        simulate(kitchen, 2);
+        simulate(kitchen, 1);
         CHECK(kitchen[1].inventory.at("grain") == 3 && kitchen[1].inventory.at("bread") == 2);
         simulate(kitchen, 10);  // only enough for one more
         CHECK(kitchen[1].inventory.at("grain") == 1 && kitchen[1].inventory.at("bread") == 3);
 
-        // A higher level uses and makes more: 2 bread from 4 grain at level 3.
+        // A higher level uses and makes more: 4 bread from 8 grain at level 3.
         kitchen[1].factories[0].level = 3;
         kitchen[1].inventory["grain"] = 10;
         simulate(kitchen, 1);
-        CHECK(kitchen[1].inventory.at("grain") == 6 && kitchen[1].inventory.at("bread") == 5);
+        CHECK(kitchen[1].inventory.at("grain") == 2 && kitchen[1].inventory.at("bread") == 7);
 
         // A farm's grain can be baked in the same tick.
         kitchen[2].factories = {{2, "bakery"}, {3, "farm"}, {4, "farm"}};
         simulate(kitchen, 1);
-        CHECK(kitchen[2].inventory.at("bread") == 1 && kitchen[2].inventory.at("grain") == 0);
+        CHECK(kitchen[2].inventory.at("bread") == 2 && kitchen[2].inventory.at("grain") == 0);
     }
 
     // Closing a factory.
@@ -259,6 +274,23 @@ int main() {
         CHECK(town.closeFactory(id, first));
         CHECK(!town.closeFactory(id, first));
         CHECK(town.findById(id)->factories.empty());
+    }
+
+    // A smelter needs both ore and wood, and the scarcer one sets the limit.
+    {
+        World forge;
+        forge[1].factories = {{1, "smelter"}};
+        forge[1].inventory["ore"] = 10;
+        simulate(forge, 1);
+        CHECK(forge[1].inventory.at("ore") == 10 && !forge[1].inventory.count("steel"));
+
+        forge[1].inventory["wood"] = 4;  // enough for one steel
+        simulate(forge, 1);
+        CHECK(forge[1].inventory.at("steel") == 1);
+        CHECK(forge[1].inventory.at("ore") == 8 && forge[1].inventory.at("wood") == 1);
+
+        CHECK(upgradeCost(*findFactoryType("oremine"), 3) == 900);
+        CHECK(upgradeCost(*findFactoryType("smelter"), 3) == 1600);
     }
 
     // A database from before factories, with a single good per player, still opens.
@@ -291,7 +323,7 @@ int main() {
         CHECK(sqlite3_exec(old, "INSERT INTO factories (user_id, kind) VALUES (1, 'forestry')",
                            nullptr, nullptr, nullptr) == SQLITE_OK);
         upgraded.update([](World &world) { simulate(world, 11); });
-        CHECK(upgraded.findById(1)->inventory.at("wood") == "123456789012345678901234567901");
+        CHECK(upgraded.findById(1)->inventory.at("wood") == "123456789012345678901234567912");
     }
     sqlite3_close(old);
     std::remove(path);

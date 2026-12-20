@@ -106,7 +106,8 @@ json describe(const User &user) {
         const mpz_class cost = upgradeCost(*type, factory.level);
         json needed = json::array();
         bool canUpgrade = true;
-        for (const char *good : kUpgradeGoods) {
+        for (const char *good : type->upgradeGoods) {
+            if (!good) break;
             needed.push_back({{"good", good}, {"amount", cost.get_str()}});
             const auto it = user.inventory.find(good);
             if (it == user.inventory.end() || mpz_class(it->second, 10) < cost) canUpgrade = false;
@@ -119,9 +120,10 @@ json describe(const User &user) {
                              {"hardness", type->hardness},
                              {"cost", std::move(needed)},
                              {"canUpgrade", canUpgrade}});
-        if (type->consumes) {
-            const mpz_class used = production(factory.level, 1) * type->perProduct;
-            factories.back()["uses"] = {{"good", type->consumes}, {"amount", used.get_str()}};
+        for (const auto &[good, amount] : type->consumes) {
+            if (!good) break;
+            const mpz_class used = production(factory.level, 1) * amount;
+            factories.back()["uses"].push_back({{"good", good}, {"amount", used.get_str()}});
         }
     }
     // Amounts go as strings: JavaScript numbers cannot hold big integers exactly.
@@ -178,7 +180,9 @@ std::string helloMessage(const User &user) {
     json types = json::array();
     for (const FactoryType &type : kFactoryTypes) {
         types.push_back({{"kind", type.kind}, {"name", type.name}, {"produces", type.produces}});
-        if (type.consumes) types.back()["consumes"] = type.consumes;
+        for (const auto &[good, amount] : type.consumes) {
+            if (good) types.back()["consumes"].push_back(good);
+        }
     }
     return json{{"type", "state"},
                 {"user", describe(user)},
