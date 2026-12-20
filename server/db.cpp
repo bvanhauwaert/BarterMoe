@@ -312,6 +312,7 @@ Trade Database::postOffer(std::int64_t userId, std::string_view giveGood, const 
     }
 
     transaction.commit();
+    offersChanged();
     if (matched) *matched = std::move(done);
     return Trade::Done;
 }
@@ -325,6 +326,7 @@ Trade Database::cancelOffer(std::int64_t userId, std::int64_t offerId) {
     setAmount(userId, offer->giveGood, amountOf(userId, offer->giveGood) + offer->give);
     Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
     transaction.commit();
+    offersChanged();
     return Trade::Done;
 }
 
@@ -344,11 +346,20 @@ Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int6
     Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
 
     transaction.commit();
+    offersChanged();
     sellerId = offer->userId;
     return Trade::Done;
 }
 
-std::vector<Offer> Database::offersFor(std::string_view giveGood, std::string_view wantGood) {
+void Database::offersChanged() {
+    offerCache_.clear();
+    ++marketVersion_;
+}
+
+const std::vector<Offer> &Database::offersFor(std::string_view giveGood, std::string_view wantGood) {
+    std::pair<std::string, std::string> goods{giveGood, wantGood};
+    if (const auto it = offerCache_.find(goods); it != offerCache_.end()) return it->second;
+
     const std::string sql =
         std::string(kSelectOffers) + "WHERE o.give_good = ? AND o.want_good = ? ORDER BY o.id";
     Statement query(db_, sql.c_str());
@@ -360,7 +371,7 @@ std::vector<Offer> Database::offersFor(std::string_view giveGood, std::string_vi
     std::stable_sort(offers.begin(), offers.end(), [](const Offer &a, const Offer &b) {
         return betterPrice(a.give, a.want, b.give, b.want);
     });
-    return offers;
+    return offerCache_.emplace(std::move(goods), std::move(offers)).first->second;
 }
 
 std::vector<Offer> Database::offersBy(std::int64_t userId) {

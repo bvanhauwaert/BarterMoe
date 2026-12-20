@@ -38,8 +38,12 @@ struct Asset {
     std::string body;
 };
 
+// What a socket remembers. The name and land are copies, so that ticks need not
+// look them up: neither changes. Selling land would have to update it here.
 struct Player {
     std::int64_t userId = 0;
+    std::string name;
+    std::int64_t land = 0;
 };
 
 using Socket = uWS::WebSocket<false, true, Player>;
@@ -178,12 +182,15 @@ std::optional<User> findPlayer(Server &server, std::string_view token) {
     return server.db.findByToken(tokenKey(token));
 }
 
-std::string stateMessage(const User &user) {
-    return json{{"type", "state"}, {"user", describe(user)}}.dump();
+std::string stateMessage(const Server &server, const User &user) {
+    return json{{"type", "state"},
+                {"user", describe(user)},
+                {"market", server.db.marketVersion()}}
+        .dump();
 }
 
 // The first message on a socket also says what can be built and traded.
-std::string helloMessage(const User &user) {
+std::string helloMessage(const Server &server, const User &user) {
     json types = json::array();
     for (const FactoryType &type : kFactoryTypes) {
         types.push_back({{"kind", type.kind}, {"name", type.name}, {"produces", type.produces}});
@@ -194,14 +201,15 @@ std::string helloMessage(const User &user) {
     return json{{"type", "state"},
                 {"user", describe(user)},
                 {"factoryTypes", std::move(types)},
-                {"goods", kGoods}}
+                {"goods", kGoods},
+                {"market", server.db.marketVersion()}}
         .dump();
 }
 
 // Sends a player's new state to all their tabs.
 void push(Server &server, const User &user) {
     if (const auto it = server.online.find(user.id); it != server.online.end()) {
-        for (Socket *ws : it->second) ws->send(stateMessage(user), uWS::OpCode::TEXT);
+        for (Socket *ws : it->second) ws->send(stateMessage(server, user), uWS::OpCode::TEXT);
     }
 }
 
@@ -220,11 +228,23 @@ void backupWhenDue(Server &server) {
 // those who are connected.
 void tick(Server &server) {
     try {
-        server.db.update([](World &world) { simulate(world, kTickSeconds); });
+        // The connected players' holdings, as the tick leaves them.
+        World connected;
+        server.db.update([&](World &world) {
+            simulate(world, kTickSeconds);
+            for (const auto &[userId, sockets] : server.online) {
+                if (const auto it = world.find(userId); it != world.end())
+                    connected.insert(*it);
+            }
+        });
         for (const auto &[userId, sockets] : server.online) {
-            const auto user = server.db.findById(userId);
-            if (!user) continue;
-            const std::string message = stateMessage(*user);
+            const Player &player = *(*sockets.begin())->getUserData();
+            Holdings &holdings = connected[userId];  // empty if they own nothing
+
+            User user{userId, player.name, player.land, std::move(holdings.factories), {}};
+            for (const auto &[good, amount] : holdings.inventory)
+                user.inventory[good] = amount.get_str();
+            const std::string message = stateMessage(server, user);
             for (Socket *ws : sockets) ws->send(message, uWS::OpCode::TEXT);
         }
     } catch (const std::exception &error) {
@@ -294,7 +314,8 @@ json market(Server &server, std::int64_t userId, std::string_view sell, std::str
     json accept = json::array(), mine = json::array();
     if (isGood(sell) && isGood(buy) && sell != buy) {
         for (const Offer &offer : server.db.offersFor(buy, sell)) {
-            if (offer.userId != userId && accept.size() < kShown)
+            if (accept.size() == kShown) break;
+            if (offer.userId != userId)
                 accept.push_back(describe(offer, userId));
         }
     }
@@ -496,7 +517,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                             if (!user)
                                 return replyError(res, "401 Unauthorized", "Register first.");
                             res->template upgrade<Player>(
-                                {user->id}, req->getHeader("sec-websocket-key"),
+                                {user->id, user->name, user->land},
+                                req->getHeader("sec-websocket-key"),
                                 req->getHeader("sec-websocket-protocol"),
                                 req->getHeader("sec-websocket-extensions"), context);
                         });
@@ -507,7 +529,7 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                         server.online[userId].insert(ws);
                         try {
                             if (const auto user = server.db.findById(userId))
-                                ws->send(helloMessage(*user), uWS::OpCode::TEXT);
+                                ws->send(helloMessage(server, *user), uWS::OpCode::TEXT);
                         } catch (const std::exception &error) {
                             // The next tick tries again.
                             std::fprintf(stderr, "%s\n", error.what());

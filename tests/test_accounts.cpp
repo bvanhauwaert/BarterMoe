@@ -325,6 +325,33 @@ int main() {
         fs::remove_all(dir);
     }
 
+    // Offers are remembered between requests, until any of them changes.
+    {
+        Database fair(":memory:");
+        const auto ann = fair.createUser("ann", "a")->id;
+        const auto ben = fair.createUser("ben", "b")->id;
+        fair.update([&](World &world) {
+            world[ann].inventory["wood"] = 10;
+            world[ben].inventory["grain"] = 10;
+        });
+        auto seen = fair.marketVersion();
+        const auto changed = [&] {
+            const bool result = fair.marketVersion() > seen;
+            seen = fair.marketVersion();
+            return result;
+        };
+        CHECK(fair.offersFor("wood", "grain").empty() && !changed());
+        CHECK(fair.postOffer(ann, "wood", 4, "grain", 4) == Trade::Done && changed());
+        CHECK(fair.offersFor("wood", "grain").size() == 1);
+        std::int64_t seller = 0;
+        CHECK(fair.acceptOffer(ben, 99, seller) == Trade::NoSuchOffer);
+        CHECK(!changed());  // nothing happened
+        CHECK(fair.postOffer(ben, "grain", 2, "wood", 2) == Trade::Done && changed());
+        CHECK(fair.offersFor("wood", "grain")[0].give == 2);  // partly taken
+        CHECK(fair.cancelOffer(ann, fair.offersBy(ann)[0].id) == Trade::Done && changed());
+        CHECK(fair.offersFor("wood", "grain").empty());
+    }
+
     // A database from before factories, with a single good per player, still opens.
     const char *path = "/tmp/bartermoe-test-old.db";
     std::remove(path);

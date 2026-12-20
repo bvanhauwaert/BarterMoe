@@ -76,9 +76,12 @@ public:
     // Pays the seller and hands over the goods. "sellerId" is set if it happens.
     Trade acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId);
 
-    // Offers that give one good for another, best price first.
-    std::vector<Offer> offersFor(std::string_view giveGood, std::string_view wantGood);
+    // Offers that give one good for another, best price first. Kept in memory
+    // until any offer changes, so the reference holds only until then.
+    const std::vector<Offer> &offersFor(std::string_view giveGood, std::string_view wantGood);
     std::vector<Offer> offersBy(std::int64_t userId);
+    // Goes up whenever any offer changes.
+    std::uint64_t marketVersion() const { return marketVersion_; }
 
     // Writes a consistent copy of the whole database to a new file.
     void copyTo(const std::string &path);
@@ -95,5 +98,9 @@ private:
     std::optional<Offer> findOffer(std::int64_t offerId);
     bool nameTaken(std::string_view name);
 
+    void offersChanged();
+
     sqlite3 *db_ = nullptr;
+    std::map<std::pair<std::string, std::string>, std::vector<Offer>> offerCache_;
+    std::uint64_t marketVersion_ = 1;
 };

@@ -102,6 +102,8 @@ if [ "$pushed" -lt 3 ]; then
     echo "FAIL game loop: expected at least 3 updates, got $pushed"
     failures=1
 fi
+grep -a -q '"name":"tester"' "$tmp/body" && grep -a -q '"market":[1-9]' "$tmp/body" ||
+    { echo "FAIL update lacks the name or market number"; failures=1; }
 # A player with no connection is simulated too.
 expect 200 "register a second player" -c "$tmp/away" -H "$json" -d '{"username":"away"}' "$base/api/register"
 build 200 "build a farm" farm -b "$tmp/away"

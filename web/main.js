@@ -1,4 +1,4 @@
-import { refreshMarket, setGoods, setupMarket } from './market.js';
+import { marketChanged, setGoods, setupMarket } from './market.js';
 
 const $ = (selector) => document.querySelector(selector);
 const status = $('#status');
@@ -142,7 +142,7 @@ function connect() {
     status.textContent = 'Connected';
     render(message.user);
     if (message.goods) setGoods(message.goods);
-    refreshMarket();
+    marketChanged(message.market);
     // Only the first message lists these. Filling the box once keeps the choice.
     if (message.factoryTypes) {
       buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(

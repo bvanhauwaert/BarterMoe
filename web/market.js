@@ -10,6 +10,8 @@ const notice = $('#barter-notice');
 let tools = null;   // what main.js provides
 let shown = '';     // the market as last drawn
 let loading = false;
+let stale = false;   // something changed while loading
+let version = 0;     // of the market, as last heard from the server
 
 export function setupMarket(provided) {
   tools = provided;
@@ -87,9 +89,20 @@ function list(selector, offers, action, path) {
   if (!offers.length) element.append(text('li', 'None yet.'));
 }
 
+// The server numbers each change to the offers. Only a new number needs a fetch.
+export function marketChanged(latest) {
+  if (latest === version) return;
+  version = latest;
+  refreshMarket();
+}
+
 // Only redraws when something changed, so buttons stay put while being tapped.
 export async function refreshMarket() {
-  if (!panel.open || loading) return;
+  if (!panel.open) return;
+  if (loading) {
+    stale = true;
+    return;
+  }
   const { giveGood, wantGood } = form.elements;
   const query = new URLSearchParams({ sell: giveGood.value, buy: wantGood.value });
   loading = true;
@@ -104,6 +117,10 @@ export async function refreshMarket() {
     // The connection status at the top of the page already says so.
   } finally {
     loading = false;
+    if (stale) {
+      stale = false;
+      refreshMarket();
+    }
   }
 }
 
