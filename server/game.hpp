@@ -17,7 +17,7 @@
 inline constexpr std::int64_t kTickSeconds = 1;
 
 // Every good in the game, in the order the inventory lists them.
-inline constexpr const char *kGoods[] = {"wood", "grain"};
+inline constexpr const char *kGoods[] = {"wood", "grain", "gold"};
 
 struct FactoryType {
     const char *kind;  // as stored in the database
@@ -28,6 +28,7 @@ struct FactoryType {
 inline constexpr FactoryType kFactoryTypes[] = {
     {"forestry", "Forestry", "wood"},
     {"farm", "Farm", "grain"},
+    {"goldmine", "Gold mine", "gold"},
 };
 
 // Land is in square metres. A new player gets one hectare, and no factories.

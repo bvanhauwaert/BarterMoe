@@ -3,6 +3,7 @@
 #   make         build build/bartermoe
 #   make run     build and start on http://localhost:3000
 #   make test    build and run all tests
+#   make bot     artificial player; KIND=farm and NAME=x are optional
 #   make DEBUG=1 build with sanitizers, in build/debug
 
 UWS_VERSION := v20.81.0
@@ -33,7 +34,7 @@ GAME_OBJ := $(BUILD)/game.o $(BUILD)/db.o $(BUILD)/auth.o
 OBJ := $(BUILD)/main.o $(GAME_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
 TEST_BIN := $(BUILD)/test_accounts
 
-.PHONY: all run test deps clean
+.PHONY: all run bot test deps clean
 
 all: $(BIN)
 
@@ -61,6 +62,10 @@ $(UWS):
 deps:
 	git clone --depth 1 --branch $(UWS_VERSION) https://github.com/uNetworking/uWebSockets.git $(UWS)
 	git -C $(UWS) submodule update --init --depth 1 uSockets
+
+# An artificial player, against an already running server.
+bot:
+	bash tools/bot.sh $(KIND) $(NAME)
 
 run: $(BIN)
 	./$(BIN)

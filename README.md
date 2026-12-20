@@ -17,6 +17,18 @@ make run
 
 Then open http://localhost:3000.
 
+## Artificial players
+
+With the server running, in another terminal:
+
+```sh
+make bot                 # builds a random factory
+make bot KIND=goldmine   # or forestry, farm
+```
+
+It offers some of its goods for others every few seconds until you press
+Ctrl+C. Run several at once for a livelier market.
+
 ## Settings
 
 Environment variables:

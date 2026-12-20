@@ -40,6 +40,9 @@ int main() {
     CHECK(world[1].inventory.at("wood") == 15);
     CHECK(!world[1].inventory.count("grain"));
     CHECK(world[2].inventory.empty());
+    world[2].factories["goldmine"] = 2;
+    simulate(world, 5);
+    CHECK(world[2].inventory.at("gold") == 10);
 
     Database db(":memory:");
     const auto first = db.createUser("Alice", "key1");
