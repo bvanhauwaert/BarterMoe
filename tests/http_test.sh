@@ -69,6 +69,25 @@ expect 409 "name taken" -H "$json" -d "$name" "$base/api/register"
 expect 200 "returning player" -b "$jar" "$base/api/me"
 body_has '"name":"tester"'
 upgrade 101 "socket with token" -b "$jar"
+
+# The game loop pushes new amounts over the socket, and they keep growing.
+curl -s -m 3 -b "$jar" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+    -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+    -o "$tmp/body" "$base/ws"
+pushed=$(grep -a -o '"type":"state"' "$tmp/body" | wc -l)
+if [ "$pushed" -lt 3 ]; then
+    echo "FAIL game loop: expected at least 3 updates, got $pushed"
+    failures=1
+fi
+# A player with no connection is simulated too.
+expect 200 "register a second player" -c "$tmp/away" -H "$json" -d '{"username":"away"}' "$base/api/register"
+sleep 3
+expect 200 "away player" -b "$tmp/away" "$base/api/me"
+body_has '"amount":"[1-9][0-9]*","good":"wood"'
+
+expect 200 "production" -b "$jar" "$base/api/me"
+body_has '"amount":"[1-9][0-9]*","good":"wood"'
+body_has '"amount":"[1-9][0-9]*","good":"grain"'
 expect 200 "second registration keeps the account" -b "$jar" -H "$json" \
     -d '{"username":"other"}' "$base/api/register"
 body_has '"name":"tester"'

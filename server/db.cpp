@@ -31,6 +31,13 @@ public:
         return *this;
     }
 
+    // Makes the statement ready to bind and run again.
+    Statement &reset() {
+        sqlite3_reset(stmt_);
+        index_ = 0;
+        return *this;
+    }
+
     // True if there is a row to read.
     bool step() {
         const int result = sqlite3_step(stmt_);
@@ -51,6 +58,30 @@ private:
     int index_ = 0;
 };
 
+// Everything between construction and commit() happens, or none of it does.
+class Transaction {
+public:
+    explicit Transaction(sqlite3 *db) : db_(db) { run("BEGIN"); }
+    ~Transaction() {
+        if (!done_) sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    Transaction(const Transaction &) = delete;
+    Transaction &operator=(const Transaction &) = delete;
+
+    void commit() {
+        run("COMMIT");
+        done_ = true;
+    }
+
+private:
+    void run(const char *sql) {
+        if (sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) != SQLITE_OK) fail(db_);
+    }
+
+    sqlite3 *db_;
+    bool done_ = false;
+};
+
 }  // namespace
 
 Database::Database(const std::string &path) {
@@ -61,6 +92,8 @@ Database::Database(const std::string &path) {
     }
     sqlite3_busy_timeout(db_, 2000);
     exec("PRAGMA journal_mode = WAL");
+    // Safe with WAL, and avoids waiting for the disk on every tick.
+    exec("PRAGMA synchronous = NORMAL");
     exec("PRAGMA foreign_keys = ON");
     exec(R"sql(
         CREATE TABLE IF NOT EXISTS users (
@@ -103,27 +136,28 @@ std::optional<User> Database::createUser(std::string_view name, std::string_view
     if (nameTaken(name)) return std::nullopt;
 
     // All or nothing, so that no player ends up without their factories.
-    exec("BEGIN");
-    try {
-        Statement insert(db_, "INSERT INTO users (name, token_key, land) VALUES (?, ?, ?)");
-        insert.bind(name).bind(tokenKey).bind(kStartingLand).step();
+    Transaction transaction(db_);
+    Statement insert(db_, "INSERT INTO users (name, token_key, land) VALUES (?, ?, ?)");
+    insert.bind(name).bind(tokenKey).bind(kStartingLand).step();
 
-        const std::int64_t userId = sqlite3_last_insert_rowid(db_);
-        for (const char *kind : kStartingFactories) {
-            Statement factory(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
-            factory.bind(userId).bind(kind).step();
-        }
-        exec("COMMIT");
-    } catch (...) {
-        sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr);
-        throw;
+    const std::int64_t userId = sqlite3_last_insert_rowid(db_);
+    for (const char *kind : kStartingFactories) {
+        Statement factory(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
+        factory.bind(userId).bind(kind).step();
     }
-    return findByToken(tokenKey);
+    transaction.commit();
+    return findById(userId);
 }
 
 std::optional<User> Database::findByToken(std::string_view tokenKey) {
-    Statement query(db_, "SELECT id, name, land FROM users WHERE token_key = ?");
+    Statement query(db_, "SELECT id FROM users WHERE token_key = ?");
     if (!query.bind(tokenKey).step()) return std::nullopt;
+    return findById(query.number(0));
+}
+
+std::optional<User> Database::findById(std::int64_t userId) {
+    Statement query(db_, "SELECT id, name, land FROM users WHERE id = ?");
+    if (!query.bind(userId).step()) return std::nullopt;
     User user{query.number(0), query.text(1), query.number(2), {}, {}};
 
     Statement inventory(db_, "SELECT good, amount FROM inventory WHERE user_id = ?");
@@ -134,4 +168,37 @@ std::optional<User> Database::findByToken(std::string_view tokenKey) {
     factories.bind(user.id);
     while (factories.step()) user.factories.push_back(factories.text(0));
     return user;
+}
+
+void Database::update(const std::function<void(World &)> &change) {
+    Transaction transaction(db_);
+
+    World world;
+    Statement factories(db_,
+                        "SELECT user_id, kind, COUNT(*) FROM factories GROUP BY user_id, kind");
+    while (factories.step())
+        world[factories.number(0)].factories[factories.text(1)] = factories.number(2);
+
+    Statement inventory(db_, "SELECT user_id, good, amount FROM inventory");
+    while (inventory.step())
+        world[inventory.number(0)].inventory[inventory.text(1)] = mpz_class(inventory.text(2), 10);
+
+    const World before = world;
+    change(world);
+
+    Statement save(db_,
+                   "INSERT INTO inventory (user_id, good, amount) VALUES (?, ?, ?) "
+                   "ON CONFLICT (user_id, good) DO UPDATE SET amount = excluded.amount");
+    for (const auto &[userId, player] : world) {
+        const auto old = before.find(userId);
+        for (const auto &[good, amount] : player.inventory) {
+            if (old != before.end()) {
+                const auto was = old->second.inventory.find(good);
+                if (was != old->second.inventory.end() && was->second == amount) continue;
+            }
+            save.reset().bind(userId).bind(good).bind(amount.get_str()).step();
+        }
+    }
+
+    transaction.commit();
 }

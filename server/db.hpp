@@ -1,33 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "game.hpp"
+
 struct sqlite3;
-
-// Every good in the game, in the order the inventory lists them.
-inline constexpr const char *kGoods[] = {"wood", "grain"};
-
-struct FactoryType {
-    const char *kind;  // as stored in the database
-    const char *name;
-    const char *produces;
-};
-
-inline constexpr FactoryType kFactoryTypes[] = {
-    {"forestry", "Forestry", "wood"},
-    {"farm", "Farm", "grain"},
-};
-
-// What a new player gets.
-inline constexpr const char *kStartingFactories[] = {"forestry", "farm"};
-
-// Land is in square metres. New players get one hectare.
-inline constexpr std::int64_t kStartingLand = 10'000;
 
 struct User {
     std::int64_t id = 0;
@@ -52,6 +35,11 @@ public:
     std::optional<User> createUser(std::string_view name, std::string_view tokenKey);
     // Looks a player up by what tokenKey() made of their token.
     std::optional<User> findByToken(std::string_view tokenKey);
+    std::optional<User> findById(std::int64_t userId);
+
+    // Lets "change" alter every player's inventory, and saves what it altered.
+    // All of it is saved, or none of it.
+    void update(const std::function<void(World &)> &change);
 
 private:
     void exec(const char *sql);

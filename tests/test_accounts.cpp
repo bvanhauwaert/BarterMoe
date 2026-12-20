@@ -8,6 +8,8 @@
 
 static int failures = 0;
 
+static void oneSecond(World &world) { simulate(world, 1); }
+
 #define CHECK(condition)                                                        \
     do {                                                                        \
         if (!(condition)) {                                                     \
@@ -30,18 +32,34 @@ int main() {
     CHECK(tokenKey(token) != token);
     CHECK(tokenKey(token) == tokenKey(token));
 
+    // The rules on their own, without a database.
+    World world;
+    world[1].factories["forestry"] = 3;
+    world[2];
+    simulate(world, 5);
+    CHECK(world[1].inventory.at("wood") == 15);
+    CHECK(!world[1].inventory.count("grain"));
+    CHECK(world[2].inventory.empty());
+
     Database db(":memory:");
     const auto first = db.createUser("Alice", "key1");
     const auto second = db.createUser("bob", "key2");
-    const auto third = db.createUser("carol", "key3");
-    const auto fourth = db.createUser("dave", "key4");
-    CHECK(first && second && third && fourth);
+    CHECK(first && second);
     CHECK(first->land == 10'000);
     CHECK(db.findByToken("key1")->land == 10'000);
     const std::vector<std::string> starting = {"forestry", "farm"};
     CHECK(first->factories == starting);
     CHECK(db.findByToken("key2")->factories == starting);
     CHECK(first->inventory.empty());
+
+    // Every player advances, by one of each factory's good per second.
+    db.update(oneSecond);
+    db.update(oneSecond);
+    db.update([](World &world) { simulate(world, 5); });
+    for (const auto id : {first->id, second->id}) {
+        CHECK(db.findById(id)->inventory.at("wood") == "7");
+        CHECK(db.findById(id)->inventory.at("grain") == "7");
+    }
 
     CHECK(!db.createUser("ALICE", "key5"));
     CHECK(db.findByToken("key1") && db.findByToken("key1")->name == "Alice");
@@ -71,6 +89,12 @@ int main() {
         const std::string insert = "INSERT INTO inventory VALUES (1, 'wood', '" + huge + "')";
         CHECK(sqlite3_exec(old, insert.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
         CHECK(upgraded.findByToken("oldkey")->inventory.at("wood") == huge);
+
+        // Adding to a huge amount stays exact.
+        CHECK(sqlite3_exec(old, "INSERT INTO factories (user_id, kind) VALUES (1, 'forestry')",
+                           nullptr, nullptr, nullptr) == SQLITE_OK);
+        upgraded.update([](World &world) { simulate(world, 11); });
+        CHECK(upgraded.findById(1)->inventory.at("wood") == "123456789012345678901234567901");
     }
     sqlite3_close(old);
     std::remove(path);

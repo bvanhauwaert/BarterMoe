@@ -23,14 +23,14 @@ endif
 CFLAGS := -std=c11 -D_GNU_SOURCE $(OPT)
 CXXFLAGS := -std=c++20 -pthread $(OPT) $(WARNINGS)
 LDFLAGS := -pthread $(OPT)
-LDLIBS := -lsqlite3 -lsodium
+LDLIBS := -lsqlite3 -lsodium -lgmpxx -lgmp
 
 BIN := $(BUILD)/bartermoe
 
 # uSockets sources only exist after "make deps".
 USOCKETS_SRC := $(wildcard $(USOCKETS)/*.c $(USOCKETS)/eventing/*.c)
-ACCOUNT_OBJ := $(BUILD)/db.o $(BUILD)/auth.o
-OBJ := $(BUILD)/main.o $(ACCOUNT_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
+GAME_OBJ := $(BUILD)/game.o $(BUILD)/db.o $(BUILD)/auth.o
+OBJ := $(BUILD)/main.o $(GAME_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
 TEST_BIN := $(BUILD)/test_accounts
 
 .PHONY: all run test deps clean
@@ -40,7 +40,7 @@ all: $(BIN)
 $(BIN): $(OBJ)
 	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(TEST_BIN): tests/test_accounts.cpp $(ACCOUNT_OBJ)
+$(TEST_BIN): tests/test_accounts.cpp $(GAME_OBJ)
 	$(CXX) $(CXXFLAGS) -MMD -MP $(filter %.cpp %.o,$^) $(LDLIBS) -o $@
 
 test: $(BIN) $(TEST_BIN)

@@ -14,9 +14,13 @@ async function api(path, body) {
   return result;
 }
 
-function showGame(user) {
-  form.hidden = true;
-  game.hidden = false;
+// Amounts arrive as strings, since they can be too big for a JavaScript number.
+function formatAmount(digits) {
+  if (digits.length <= 12) return BigInt(digits).toLocaleString('en-US');
+  return `${digits[0]}.${digits.slice(1, 3)}e${digits.length - 1}`;
+}
+
+function render(user) {
   $('#land').textContent = `${user.land / 10_000} ha`;
   $('#factories').replaceChildren(...user.factories.map((factory) => {
     const item = document.createElement('li');
@@ -31,10 +35,16 @@ function showGame(user) {
     const name = document.createElement('span');
     name.textContent = good;
     const count = document.createElement('strong');
-    count.textContent = amount;
+    count.textContent = formatAmount(amount);
     item.append(name, count);
     return item;
   }));
+}
+
+function showGame(user) {
+  form.hidden = true;
+  game.hidden = false;
+  render(user);
   connect();
 }
 
@@ -45,9 +55,10 @@ function connect() {
 
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
-    if (message.type !== 'hello') return;
+    if (message.type !== 'state') return;
 
     status.textContent = 'Connected';
+    render(message.user);
   });
 
   socket.addEventListener('close', () => {

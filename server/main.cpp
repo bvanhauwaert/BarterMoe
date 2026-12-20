@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -15,6 +16,7 @@
 #include "App.h"
 #include "auth.hpp"
 #include "db.hpp"
+#include "game.hpp"
 
 namespace {
 
@@ -32,12 +34,16 @@ struct Asset {
 };
 
 struct Player {
-    User user;
+    std::int64_t userId = 0;
 };
+
+using Socket = uWS::WebSocket<false, true, Player>;
 
 struct Server {
     Database db;
     bool secureCookies = false;
+    // Open sockets per player. A player may have several tabs open.
+    std::map<std::int64_t, std::set<Socket *>> online;
 
     explicit Server(const std::string &dbPath) : db(dbPath) {}
 };
@@ -134,6 +140,26 @@ std::optional<User> findPlayer(Server &server, std::string_view token) {
     return server.db.findByToken(tokenKey(token));
 }
 
+std::string stateMessage(const User &user) {
+    return json{{"type", "state"}, {"user", describe(user)}}.dump();
+}
+
+// Runs on the server thread. Advances every player, away or not, then tells
+// those who are connected.
+void tick(Server &server) {
+    try {
+        server.db.update([](World &world) { simulate(world, kTickSeconds); });
+        for (const auto &[userId, sockets] : server.online) {
+            const auto user = server.db.findById(userId);
+            if (!user) continue;
+            const std::string message = stateMessage(*user);
+            for (Socket *ws : sockets) ws->send(message, uWS::OpCode::TEXT);
+        }
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "tick: %s\n", error.what());
+    }
+}
+
 // "token" is what the browser already has, if anything.
 void registerPlayer(Server &server, Response *res, const std::string &token,
                     const std::string &body) {
@@ -180,6 +206,9 @@ void registerRoute(Server &server, Response *res, uWS::HttpRequest *req) {
 
 void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets, int port,
          bool &listening) {
+    uWS::Loop *loop = uWS::Loop::get();
+    std::jthread gameLoop;
+
     uWS::App()
         .get("/*",
              [&assets](auto *res, auto *req) {
@@ -213,24 +242,45 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                             if (!user)
                                 return replyError(res, "401 Unauthorized", "Register first.");
                             res->template upgrade<Player>(
-                                {*user}, req->getHeader("sec-websocket-key"),
+                                {user->id}, req->getHeader("sec-websocket-key"),
                                 req->getHeader("sec-websocket-protocol"),
                                 req->getHeader("sec-websocket-extensions"), context);
                         });
                     },
                 .open =
-                    [](auto *ws) {
-                        const json hello = {{"type", "hello"},
-                                            {"user", describe(ws->getUserData()->user)}};
-                        ws->send(hello.dump(), uWS::OpCode::TEXT);
+                    [&server](auto *ws) {
+                        const std::int64_t userId = ws->getUserData()->userId;
+                        server.online[userId].insert(ws);
+                        try {
+                            if (const auto user = server.db.findById(userId))
+                                ws->send(stateMessage(*user), uWS::OpCode::TEXT);
+                        } catch (const std::exception &error) {
+                            // The next tick tries again.
+                            std::fprintf(stderr, "%s\n", error.what());
+                        }
+                    },
+                .close =
+                    [&server](auto *ws, int, std::string_view) {
+                        const auto it = server.online.find(ws->getUserData()->userId);
+                        if (it == server.online.end()) return;
+                        it->second.erase(ws);
+                        if (it->second.empty()) server.online.erase(it);
                     },
             })
         // Loopback only: a reverse proxy handles HTTPS and public traffic.
         .listen("127.0.0.1", port,
-                [&listening, port](auto *token) {
+                [&, port](auto *token) {
                     listening = token != nullptr;
-                    if (listening) std::printf("listening on http://localhost:%d\n", port);
-                    else std::fprintf(stderr, "cannot listen on port %d\n", port);
+                    if (listening) {
+                        std::printf("listening on http://localhost:%d\n", port);
+                        // The loop only keeps time: the work is handed to this thread,
+                        // the only one that touches the database and the sockets.
+                        gameLoop = startGameLoop([&server, loop] {
+                            loop->defer([&server] { tick(server); });
+                        });
+                    } else {
+                        std::fprintf(stderr, "cannot listen on port %d\n", port);
+                    }
                     std::fflush(stdout);
                 })
         .run();

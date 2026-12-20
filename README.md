@@ -9,7 +9,7 @@ players.
 ## Build (Linux or WSL)
 
 ```sh
-sudo apt install build-essential git ca-certificates curl nlohmann-json3-dev libsqlite3-dev libsodium-dev
+sudo apt install build-essential git ca-certificates curl nlohmann-json3-dev libsqlite3-dev libsodium-dev libgmp-dev
 make deps
 make test
 make run
