@@ -80,6 +80,9 @@ public:
     std::vector<Offer> offersFor(std::string_view giveGood, std::string_view wantGood);
     std::vector<Offer> offersBy(std::int64_t userId);
 
+    // Writes a consistent copy of the whole database to a new file.
+    void copyTo(const std::string &path);
+
     // Lets "change" alter every player's holdings, and saves the inventories it
     // altered.
     // All of it is saved, or none of it.

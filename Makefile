@@ -30,7 +30,7 @@ BIN := $(BUILD)/bartermoe
 
 # uSockets sources only exist after "make deps".
 USOCKETS_SRC := $(wildcard $(USOCKETS)/*.c $(USOCKETS)/eventing/*.c)
-GAME_OBJ := $(BUILD)/game.o $(BUILD)/db.o $(BUILD)/auth.o
+GAME_OBJ := $(BUILD)/game.o $(BUILD)/db.o $(BUILD)/auth.o $(BUILD)/backup.o
 OBJ := $(BUILD)/main.o $(GAME_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
 TEST_BIN := $(BUILD)/test_accounts
 

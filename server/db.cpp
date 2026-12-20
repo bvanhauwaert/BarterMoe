@@ -394,3 +394,21 @@ Upgrade Database::upgradeFactory(std::int64_t userId, std::int64_t factoryId) {
     transaction.commit();
     return Upgrade::Done;
 }
+
+void Database::copyTo(const std::string &path) {
+    sqlite3 *copy = nullptr;
+    int result = sqlite3_open(path.c_str(), &copy);
+    if (result == SQLITE_OK) {
+        sqlite3_backup *backup = sqlite3_backup_init(copy, "main", db_, "main");
+        if (backup) {
+            sqlite3_backup_step(backup, -1);  // everything in one go
+            result = sqlite3_backup_finish(backup);
+        } else {
+            result = sqlite3_errcode(copy);
+        }
+    }
+    sqlite3_close(copy);
+    if (result != SQLITE_OK)
+        throw std::runtime_error("cannot copy the database: " +
+                                 std::string(sqlite3_errstr(result)));
+}

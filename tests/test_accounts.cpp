@@ -1,9 +1,12 @@
 #include <sqlite3.h>
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "../server/auth.hpp"
+#include "../server/backup.hpp"
 #include "../server/db.hpp"
 
 static int failures = 0;
@@ -291,6 +294,35 @@ int main() {
 
         CHECK(upgradeCost(*findFactoryType("oremine"), 3) == 900);
         CHECK(upgradeCost(*findFactoryType("smelter"), 3) == 1600);
+    }
+
+    // Backups: complete copies, and only the newest are kept.
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = "/tmp/bartermoe-test-backups";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        for (const char *name : {"bartermoe-20000101-000000.db", "bartermoe-20000102-000000.db",
+                                 "notes.txt"})
+            std::ofstream(dir / name) << "old";
+
+        Database live(":memory:");
+        const auto id = live.createUser("bo", "k")->id;
+        live.addFactory(id, "farm");
+        live.update([](World &world) { simulate(world, 3); });
+        takeBackup(live, dir, 2);
+
+        CHECK(!fs::exists(dir / "bartermoe-20000101-000000.db"));
+        CHECK(fs::exists(dir / "bartermoe-20000102-000000.db"));
+        CHECK(fs::exists(dir / "notes.txt") && !fs::exists(dir / "backup.tmp"));
+
+        fs::path newest;
+        for (const auto &entry : fs::directory_iterator(dir)) {
+            if (entry.path().extension() == ".db" && entry.path() > newest) newest = entry.path();
+        }
+        Database restored(newest.string());
+        CHECK(restored.findByToken("k") && restored.findByToken("k")->inventory.at("grain") == "6");
+        fs::remove_all(dir);
     }
 
     // A database from before factories, with a single good per player, still opens.

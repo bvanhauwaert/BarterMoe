@@ -7,7 +7,7 @@ base=http://127.0.0.1:$port
 tmp=$(mktemp -d)
 failures=0
 
-BARTERMOE_DB="$tmp/test.db" BARTERMOE_PORT=$port "$server" >"$tmp/server.log" 2>&1 &
+BARTERMOE_DB="$tmp/test.db" BARTERMOE_PORT=$port BARTERMOE_BACKUP_TICKS=1 "$server" >"$tmp/server.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null; rm -rf "$tmp"' EXIT
 
@@ -88,6 +88,10 @@ expect 404 "upgrade no factory" -b "$jar" -H "$json" -d '{"id":99}' "$base/api/f
 expect 401 "upgrade without account" -H "$json" -d '{"id":1}' "$base/api/factories/upgrade"
 expect 401 "close without account" -H "$json" -d '{"id":1}' "$base/api/factories/close"
 expect 404 "close no factory" -b "$jar" -H "$json" -d '{"id":99}' "$base/api/factories/close"
+
+# Backups go next to the database, and one is taken every tick here.
+sleep 2
+ls "$tmp"/backups/bartermoe-*.db >/dev/null 2>&1 || { echo "FAIL no backup taken"; failures=1; }
 
 # The game loop pushes new amounts over the socket, and they keep growing.
 curl -s -m 3 -b "$jar" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \

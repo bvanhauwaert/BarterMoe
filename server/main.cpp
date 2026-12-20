@@ -15,6 +15,7 @@
 
 #include "App.h"
 #include "auth.hpp"
+#include "backup.hpp"
 #include "db.hpp"
 #include "game.hpp"
 
@@ -26,6 +27,9 @@ using Response = uWS::HttpResponse<false>;
 constexpr int kDefaultPort = 3000;
 // Browsers keep a cookie for at most 400 days; each visit starts that over.
 constexpr long kCookieSeconds = 400L * 24 * 60 * 60;
+// A backup is taken this often, unless set otherwise, and this many are kept.
+constexpr long kBackupTicks = 5000;
+constexpr std::size_t kBackupsKept = 24;
 // Room for an offer with two amounts of kMaxDigits each.
 constexpr std::size_t kMaxBody = 4096;
 
@@ -43,6 +47,9 @@ using Socket = uWS::WebSocket<false, true, Player>;
 struct Server {
     Database db;
     bool secureCookies = false;
+    std::filesystem::path backupDir;
+    long backupTicks = kBackupTicks;  // 0 for no backups
+    long ticksSinceBackup = 0;
     // Open sockets per player. A player may have several tabs open.
     std::map<std::int64_t, std::set<Socket *>> online;
 
@@ -198,6 +205,17 @@ void push(Server &server, const User &user) {
     }
 }
 
+// The game pauses while the copy is made.
+void backupWhenDue(Server &server) {
+    if (server.backupTicks <= 0 || ++server.ticksSinceBackup < server.backupTicks) return;
+    server.ticksSinceBackup = 0;
+    try {
+        takeBackup(server.db, server.backupDir, kBackupsKept);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "backup: %s\n", error.what());
+    }
+}
+
 // Runs on the server thread. Advances every player, away or not, then tells
 // those who are connected.
 void tick(Server &server) {
@@ -212,6 +230,7 @@ void tick(Server &server) {
     } catch (const std::exception &error) {
         std::fprintf(stderr, "tick: %s\n", error.what());
     }
+    backupWhenDue(server);
 }
 
 // "token" is what the browser already has, if anything.
@@ -527,6 +546,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
 //   BARTERMOE_DB              database file (default data/bartermoe.db)
 //   BARTERMOE_PORT            default 3000
 //   BARTERMOE_SECURE_COOKIE   set to 1 when served over HTTPS
+//   BARTERMOE_BACKUP_DIR      default "backups" next to the database
+//   BARTERMOE_BACKUP_TICKS    ticks between backups (default 5000), 0 for none
 int main() {
     std::map<std::string, Asset, std::less<>> assets;
     if (!loadAssets(assets)) return 1;
@@ -546,6 +567,10 @@ int main() {
 
         Server server(path.string());
         server.secureCookies = secure && std::string_view(secure) == "1";
+        const char *backupDir = std::getenv("BARTERMOE_BACKUP_DIR");
+        const char *backupTicks = std::getenv("BARTERMOE_BACKUP_TICKS");
+        server.backupDir = backupDir ? std::filesystem::path(backupDir) : path.parent_path() / "backups";
+        if (backupTicks) server.backupTicks = std::atol(backupTicks);
         run(server, assets, port ? std::atoi(port) : kDefaultPort, listening);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
