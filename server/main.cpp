@@ -375,6 +375,18 @@ void upgradeFactory(Server &server, Response *res, const std::string &token,
     reply(res, "200 OK", {{"user", describe(*updated)}});
 }
 
+void closeFactory(Server &server, Response *res, const std::string &token,
+                  const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+    if (!server.db.closeFactory(user->id, requestedId(body)))
+        return replyError(res, "404 Not Found", "You have no such factory.");
+
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
 // Handles a POST with a small JSON body, calling "handle" once it has arrived.
 using PostHandler = void (*)(Server &, Response *, const std::string &token,
                              const std::string &body);
@@ -445,6 +457,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
         .post("/api/factories/upgrade",
               [&server](auto *res, auto *req) { postRoute(server, res, req, upgradeFactory); })
+        .post("/api/factories/close",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, closeFactory); })
         .post("/api/factories",
               [&server](auto *res, auto *req) { postRoute(server, res, req, buildFactory); })
         .ws<Player>(

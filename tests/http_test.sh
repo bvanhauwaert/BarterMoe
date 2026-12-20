@@ -86,6 +86,8 @@ build 409 "build without free land" farm -b "$jar"
 expect 409 "upgrade too early" -b "$jar" -H "$json" -d '{"id":1}' "$base/api/factories/upgrade"
 expect 404 "upgrade no factory" -b "$jar" -H "$json" -d '{"id":99}' "$base/api/factories/upgrade"
 expect 401 "upgrade without account" -H "$json" -d '{"id":1}' "$base/api/factories/upgrade"
+expect 401 "close without account" -H "$json" -d '{"id":1}' "$base/api/factories/close"
+expect 404 "close no factory" -b "$jar" -H "$json" -d '{"id":99}' "$base/api/factories/close"
 
 # The game loop pushes new amounts over the socket, and they keep growing.
 curl -s -m 3 -b "$jar" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
@@ -137,6 +139,10 @@ body_has '"traded":{"paid":"1","received":"2"}'
 expect 200 "nothing left on the market" -b "$jar" "$base/api/market?sell=wood&buy=grain"
 body_has '"mine":\[\]'
 
+expect 200 "close a factory" -b "$jar" -H "$json" -d '{"id":1}' "$base/api/factories/close"
+body_has '"factories":\[\]'
+body_has '"freeLand":10000'
+build 200 "build another on the freed land" farm -b "$jar"
 expect 200 "second registration keeps the account" -b "$jar" -H "$json" \
     -d '{"username":"other"}' "$base/api/register"
 body_has '"name":"tester"'

@@ -248,15 +248,17 @@ int main() {
         CHECK(kitchen[2].inventory.at("bread") == 1 && kitchen[2].inventory.at("grain") == 0);
     }
 
-    // A new bakery comes with grain, or its owner could never start.
+    // Closing a factory.
     {
         Database town(":memory:");
         const auto id = town.createUser("bea", "b")->id;
         town.addFactory(id, "bakery");
-        CHECK(town.findById(id)->inventory.at("grain") == "200");
-        const auto farmer = town.createUser("fay", "f")->id;
-        town.addFactory(farmer, "farm");
-        CHECK(town.findById(farmer)->inventory.empty());
+        CHECK(town.findById(id)->inventory.empty());
+        const auto first = town.findById(id)->factories[0].id;
+        CHECK(!town.closeFactory(id + 1, first));  // not theirs
+        CHECK(town.closeFactory(id, first));
+        CHECK(!town.closeFactory(id, first));
+        CHECK(town.findById(id)->factories.empty());
     }
 
     // A database from before factories, with a single good per player, still opens.

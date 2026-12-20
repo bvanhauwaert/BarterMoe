@@ -29,15 +29,13 @@ struct FactoryType {
     // needs nothing.
     const char *consumes = nullptr;
     int perProduct = 0;
-    // How many of those come with a new one, so that it can get going.
-    int startingStock = 0;
 };
 
 inline constexpr FactoryType kFactoryTypes[] = {
     {"forestry", "Forestry", "wood", 2},
     {"farm", "Farm", "grain", 2},
     {"goldmine", "Gold mine", "gold", 50},
-    {"bakery", "Bakery", "bread", 2, "grain", 2, 200},
+    {"bakery", "Bakery", "bread", 2, "grain", 2},
 };
 
 // Upgrading to level 2 takes this much of each of the goods below, and every

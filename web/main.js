@@ -38,10 +38,12 @@ function factoryCard(id) {
         <dt>Production</dt><dd class="rate"></dd>
         <dt>Next level costs</dt><dd class="cost"></dd>
       </dl>
-      <button type="button">Upgrade</button>
+      <button type="button" class="upgrade">Upgrade</button>
+      <button type="button" class="close">Close factory</button>
       <p role="alert"></p>
     </details>`;
-  const button = item.querySelector('button');
+  const button = item.querySelector('.upgrade');
+  const close = item.querySelector('.close');
   const error = item.querySelector('p');
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -51,6 +53,20 @@ function factoryCard(id) {
       render(user);
     } catch (failure) {
       button.disabled = false;
+      error.textContent = failure.message;
+    }
+  });
+  close.addEventListener('click', async () => {
+    const name = item.querySelector('strong').textContent;
+    if (!confirm(`Close your ${name}? You get the land back, but nothing else. `
+      + 'A new one starts at level 1.')) return;
+    close.disabled = true;
+    error.textContent = '';
+    try {
+      const { user } = await api('/api/factories/close', { id });
+      render(user);
+    } catch (failure) {
+      close.disabled = false;
       error.textContent = failure.message;
     }
   });
@@ -75,13 +91,20 @@ function renderFactory(factory) {
     + (uses ? `, using ${formatAmount(uses.amount)} ${uses.good}` : ''));
   set('.cost', factory.cost
     .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(', '));
-  item.querySelector('button').disabled = !factory.canUpgrade;
+  item.querySelector('.upgrade').disabled = !factory.canUpgrade;
 }
 
 function render(user) {
   $('#land').textContent = `${user.land / 10_000} ha`;
   $('#free-land').textContent = `${Math.max(user.freeLand, 0) / 10_000} ha`;
   build.hidden = !user.canBuild;
+  // Closed ones first, then the rest.
+  const ids = new Set(user.factories.map(({ id }) => id));
+  for (const [id, item] of cards) {
+    if (ids.has(id)) continue;
+    item.remove();
+    cards.delete(id);
+  }
   user.factories.forEach(renderFactory);
   $('#no-factories').hidden = user.factories.length > 0;
   const owned = user.inventory.filter(({ amount }) => amount !== '0');
