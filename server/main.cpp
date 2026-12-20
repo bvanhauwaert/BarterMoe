@@ -89,6 +89,12 @@ std::string tokenCookie(const Server &server, std::string_view token) {
            std::to_string(kCookieSeconds) + (server.secureCookies ? "; Secure" : "");
 }
 
+// Land not taken up by factories. Negative for a player who has more factories
+// than fit, from before factories took land.
+std::int64_t freeLand(const User &user) {
+    return user.land - static_cast<std::int64_t>(user.factories.size()) * kFactoryLand;
+}
+
 json describe(const User &user) {
     json factories = json::array();
     for (const std::string &kind : user.factories) {
@@ -106,6 +112,8 @@ json describe(const User &user) {
     }
     return {{"name", user.name},
             {"land", user.land},
+            {"freeLand", freeLand(user)},
+            {"canBuild", freeLand(user) >= kFactoryLand},
             {"factories", std::move(factories)},
             {"inventory", std::move(inventory)}};
 }
@@ -142,6 +150,15 @@ std::optional<User> findPlayer(Server &server, std::string_view token) {
 
 std::string stateMessage(const User &user) {
     return json{{"type", "state"}, {"user", describe(user)}}.dump();
+}
+
+// The first message on a socket also says what can be built.
+std::string helloMessage(const User &user) {
+    json types = json::array();
+    for (const FactoryType &type : kFactoryTypes)
+        types.push_back({{"kind", type.kind}, {"name", type.name}, {"produces", type.produces}});
+    return json{{"type", "state"}, {"user", describe(user)}, {"factoryTypes", std::move(types)}}
+        .dump();
 }
 
 // Runs on the server thread. Advances every player, away or not, then tells
@@ -182,7 +199,35 @@ void registerPlayer(Server &server, Response *res, const std::string &token,
     reply(res, "200 OK", {{"user", describe(*user)}}, tokenCookie(server, fresh));
 }
 
-void registerRoute(Server &server, Response *res, uWS::HttpRequest *req) {
+void buildFactory(Server &server, Response *res, const std::string &token,
+                  const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    const json input = json::parse(body, nullptr, false);
+    if (!input.is_object() || !input.contains("kind") || !input["kind"].is_string() ||
+        !isFactoryKind(input["kind"].get<std::string>()))
+        return replyError(res, "400 Bad Request", "Choose a factory to build.");
+
+    // Nothing else runs between this check and the insert: one thread does both.
+    if (freeLand(*user) < kFactoryLand)
+        return replyError(res, "409 Conflict", "You need 1 ha of free land.");
+
+    server.db.addFactory(user->id, input["kind"].get<std::string>());
+    const auto updated = server.db.findById(user->id);
+
+    // Show it at once, also in the player's other tabs.
+    if (const auto it = server.online.find(user->id); it != server.online.end()) {
+        for (Socket *ws : it->second) ws->send(stateMessage(*updated), uWS::OpCode::TEXT);
+    }
+    reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
+// Handles a POST with a small JSON body, calling "handle" once it has arrived.
+using PostHandler = void (*)(Server &, Response *, const std::string &token,
+                             const std::string &body);
+
+void postRoute(Server &server, Response *res, uWS::HttpRequest *req, PostHandler handle) {
     // Requiring JSON stops other sites from posting here with a plain form.
     if (!req->getHeader("content-type").starts_with("application/json"))
         return replyError(res, "415 Unsupported Media Type", "Send JSON.");
@@ -192,7 +237,7 @@ void registerRoute(Server &server, Response *res, uWS::HttpRequest *req) {
 
     // If the browser disconnects, uWebSockets drops the handlers below.
     res->onAborted([] {});
-    res->onData([&server, res, token = std::move(token), body = std::string(),
+    res->onData([&server, res, handle, token = std::move(token), body = std::string(),
                  rejected = false](std::string_view chunk, bool last) mutable {
         if (rejected) return;
         if (body.size() + chunk.size() > kMaxBody) {
@@ -200,7 +245,7 @@ void registerRoute(Server &server, Response *res, uWS::HttpRequest *req) {
             return replyError(res, "413 Payload Too Large", "Request too large.");
         }
         body.append(chunk);
-        if (last) guarded(res, [&] { registerPlayer(server, res, token, body); });
+        if (last) guarded(res, [&] { handle(server, res, token, body); });
     });
 }
 
@@ -229,7 +274,9 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                  });
              })
         .post("/api/register",
-              [&server](auto *res, auto *req) { registerRoute(server, res, req); })
+              [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
+        .post("/api/factories",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, buildFactory); })
         .ws<Player>(
             "/ws",
             {
@@ -253,7 +300,7 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                         server.online[userId].insert(ws);
                         try {
                             if (const auto user = server.db.findById(userId))
-                                ws->send(stateMessage(*user), uWS::OpCode::TEXT);
+                                ws->send(helloMessage(*user), uWS::OpCode::TEXT);
                         } catch (const std::exception &error) {
                             // The next tick tries again.
                             std::fprintf(stderr, "%s\n", error.what());

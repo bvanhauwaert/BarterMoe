@@ -135,18 +135,9 @@ bool Database::nameTaken(std::string_view name) {
 std::optional<User> Database::createUser(std::string_view name, std::string_view tokenKey) {
     if (nameTaken(name)) return std::nullopt;
 
-    // All or nothing, so that no player ends up without their factories.
-    Transaction transaction(db_);
     Statement insert(db_, "INSERT INTO users (name, token_key, land) VALUES (?, ?, ?)");
     insert.bind(name).bind(tokenKey).bind(kStartingLand).step();
-
-    const std::int64_t userId = sqlite3_last_insert_rowid(db_);
-    for (const char *kind : kStartingFactories) {
-        Statement factory(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
-        factory.bind(userId).bind(kind).step();
-    }
-    transaction.commit();
-    return findById(userId);
+    return findById(sqlite3_last_insert_rowid(db_));
 }
 
 std::optional<User> Database::findByToken(std::string_view tokenKey) {
@@ -168,6 +159,11 @@ std::optional<User> Database::findById(std::int64_t userId) {
     factories.bind(user.id);
     while (factories.step()) user.factories.push_back(factories.text(0));
     return user;
+}
+
+void Database::addFactory(std::int64_t userId, std::string_view kind) {
+    Statement insert(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
+    insert.bind(userId).bind(kind).step();
 }
 
 void Database::update(const std::function<void(World &)> &change) {

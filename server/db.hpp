@@ -36,6 +36,7 @@ public:
     // Looks a player up by what tokenKey() made of their token.
     std::optional<User> findByToken(std::string_view tokenKey);
     std::optional<User> findById(std::int64_t userId);
+    void addFactory(std::int64_t userId, std::string_view kind);
 
     // Lets "change" alter every player's inventory, and saves what it altered.
     // All of it is saved, or none of it.

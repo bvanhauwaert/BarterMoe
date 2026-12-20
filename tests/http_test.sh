@@ -63,12 +63,25 @@ expect 200 "register" -c "$jar" -H "$json" -d "$name" "$base/api/register"
 body_has '"amount":"0","good":"wood"'
 body_has '"amount":"0","good":"grain"'
 body_has '"land":10000'
-body_has '"name":"Forestry","produces":"wood"'
-body_has '"name":"Farm","produces":"grain"'
+body_has '"factories":\[\]'
+body_has '"freeLand":10000'
 expect 409 "name taken" -H "$json" -d "$name" "$base/api/register"
 expect 200 "returning player" -b "$jar" "$base/api/me"
 body_has '"name":"tester"'
 upgrade 101 "socket with token" -b "$jar"
+
+build() {
+    want=$1 what=$2 kind=$3
+    shift 3
+    expect "$want" "$what" -H "$json" -d "{\"kind\":\"$kind\"}" "$@" "$base/api/factories"
+}
+build 401 "build without account" farm
+build 400 "build unknown factory" castle -b "$jar"
+expect 415 "build by form post" -b "$jar" -d 'kind=farm' "$base/api/factories"
+build 200 "build a forestry" forestry -b "$jar"
+body_has '"factories":\[{"name":"Forestry","produces":"wood"}\]'
+body_has '"freeLand":0'
+build 409 "build without free land" farm -b "$jar"
 
 # The game loop pushes new amounts over the socket, and they keep growing.
 curl -s -m 3 -b "$jar" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
@@ -81,13 +94,14 @@ if [ "$pushed" -lt 3 ]; then
 fi
 # A player with no connection is simulated too.
 expect 200 "register a second player" -c "$tmp/away" -H "$json" -d '{"username":"away"}' "$base/api/register"
+build 200 "build a farm" farm -b "$tmp/away"
 sleep 3
 expect 200 "away player" -b "$tmp/away" "$base/api/me"
-body_has '"amount":"[1-9][0-9]*","good":"wood"'
+body_has '"amount":"[1-9][0-9]*","good":"grain"'
 
 expect 200 "production" -b "$jar" "$base/api/me"
 body_has '"amount":"[1-9][0-9]*","good":"wood"'
-body_has '"amount":"[1-9][0-9]*","good":"grain"'
+body_has '"amount":"0","good":"grain"'
 expect 200 "second registration keeps the account" -b "$jar" -H "$json" \
     -d '{"username":"other"}' "$base/api/register"
 body_has '"name":"tester"'

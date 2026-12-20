@@ -28,9 +28,10 @@ inline constexpr FactoryType kFactoryTypes[] = {
     {"farm", "Farm", "grain"},
 };
 
-// What a new player gets. Land is in square metres, so one hectare.
-inline constexpr const char *kStartingFactories[] = {"forestry", "farm"};
+// Land is in square metres. A new player gets one hectare, and no factories.
 inline constexpr std::int64_t kStartingLand = 10'000;
+// Every factory takes up this much.
+inline constexpr std::int64_t kFactoryLand = 10'000;
 
 // The part of a player that ticks work on.
 struct Holdings {
@@ -40,6 +41,13 @@ struct Holdings {
 
 // Every player, by id.
 using World = std::map<std::int64_t, Holdings>;
+
+inline bool isFactoryKind(const std::string &kind) {
+    for (const FactoryType &type : kFactoryTypes) {
+        if (kind == type.kind) return true;
+    }
+    return false;
+}
 
 // Advances every player by one tick of this many seconds.
 void simulate(World &world, std::int64_t seconds);

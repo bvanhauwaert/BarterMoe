@@ -2,6 +2,8 @@ const $ = (selector) => document.querySelector(selector);
 const status = $('#status');
 const form = $('#register');
 const game = $('#game');
+const build = $('#build');
+const buildForm = $('#build-form');
 
 async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
@@ -22,6 +24,8 @@ function formatAmount(digits) {
 
 function render(user) {
   $('#land').textContent = `${user.land / 10_000} ha`;
+  $('#free-land').textContent = `${Math.max(user.freeLand, 0) / 10_000} ha`;
+  build.hidden = !user.canBuild;
   $('#factories').replaceChildren(...user.factories.map((factory) => {
     const item = document.createElement('li');
     const name = document.createElement('strong');
@@ -30,7 +34,9 @@ function render(user) {
     return item;
   }));
   $('#no-factories').hidden = user.factories.length > 0;
-  $('#inventory').replaceChildren(...user.inventory.map(({ good, amount }) => {
+  const owned = user.inventory.filter(({ amount }) => amount !== '0');
+  $('#no-goods').hidden = owned.length > 0;
+  $('#inventory').replaceChildren(...owned.map(({ good, amount }) => {
     const item = document.createElement('li');
     const name = document.createElement('span');
     name.textContent = good;
@@ -59,6 +65,11 @@ function connect() {
 
     status.textContent = 'Connected';
     render(message.user);
+    // Only the first message lists these. Filling the box once keeps the choice.
+    if (message.factoryTypes) {
+      buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(
+        ({ kind, name, produces }) => new Option(`${name} (produces ${produces})`, kind)));
+    }
   });
 
   socket.addEventListener('close', () => {
@@ -78,6 +89,22 @@ form.addEventListener('submit', async (event) => {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
+  }
+});
+
+buildForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = buildForm.querySelector('button');
+  button.disabled = true;
+  $('#build-error').textContent = '';
+  try {
+    const { user } = await api('/api/factories', Object.fromEntries(new FormData(buildForm)));
+    render(user);
+    build.open = false;
+    button.disabled = false;
+  } catch (error) {
+    button.disabled = false;
+    $('#build-error').textContent = error.message;
   }
 });
 

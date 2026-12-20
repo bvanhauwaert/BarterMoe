@@ -47,19 +47,19 @@ int main() {
     CHECK(first && second);
     CHECK(first->land == 10'000);
     CHECK(db.findByToken("key1")->land == 10'000);
-    const std::vector<std::string> starting = {"forestry", "farm"};
-    CHECK(first->factories == starting);
-    CHECK(db.findByToken("key2")->factories == starting);
+    CHECK(first->factories.empty());
     CHECK(first->inventory.empty());
+    db.addFactory(first->id, "forestry");
+    db.addFactory(second->id, "farm");
+    db.addFactory(second->id, "farm");
 
     // Every player advances, by one of each factory's good per second.
     db.update(oneSecond);
     db.update(oneSecond);
     db.update([](World &world) { simulate(world, 5); });
-    for (const auto id : {first->id, second->id}) {
-        CHECK(db.findById(id)->inventory.at("wood") == "7");
-        CHECK(db.findById(id)->inventory.at("grain") == "7");
-    }
+    CHECK(db.findById(first->id)->inventory.at("wood") == "7");
+    CHECK(!db.findById(first->id)->inventory.count("grain"));
+    CHECK(db.findById(second->id)->inventory.at("grain") == "14");
 
     CHECK(!db.createUser("ALICE", "key5"));
     CHECK(db.findByToken("key1") && db.findByToken("key1")->name == "Alice");

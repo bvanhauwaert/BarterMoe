@@ -16,13 +16,41 @@ h2 {
   list-style: none;
 }
 
+#factories li,
+.card {
+  padding: 0.75rem;
+  border: 1px solid #ccc;
+  border-radius: 0.5rem;
+}
+
+#build summary {
+  padding: 0.5rem 0;
+  list-style: none;
+  text-decoration: underline;
+}
+
+#build summary::-webkit-details-marker {
+  display: none;
+}
+
+#build form {
+  max-width: none;
+  margin-top: 0.75rem;
+}
+
+select {
+  min-height: 2.75rem;
+  font: inherit;
+}
+
+#build-error:empty {
+  display: none;
+}
+
 #factories li {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.75rem;
-  border: 1px solid #ccc;
-  border-radius: 0.5rem;
 }
 
 /* Tall enough to tap. */

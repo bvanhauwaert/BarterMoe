@@ -20,14 +20,23 @@
   </form>
 
   <section id="game" hidden>
-    <p>Your land: <strong id="land"></strong></p>
+    <p>Your land: <strong id="land"></strong> (<span id="free-land"></span> free)</p>
     <details>
       <summary>Inventory</summary>
       <ul id="inventory"></ul>
+      <p id="no-goods">Your inventory is empty.</p>
     </details>
     <h2>Factories</h2>
     <ul id="factories"></ul>
     <p id="no-factories" hidden>You have no factories yet.</p>
+    <details id="build" class="card">
+      <summary>Build new factory</summary>
+      <form id="build-form">
+        <select name="kind" aria-label="Factory to build" required></select>
+        <button>Build</button>
+      </form>
+      <p id="build-error" role="alert"></p>
+    </details>
   </section>
 </body>
 </html>
