@@ -9,7 +9,21 @@
 </head>
 <body>
   <h1>BarterMoe</h1>
-  <p id="status">Connecting…</p>
-  <ul id="goods"></ul>
+  <p id="status" role="status">Loading…</p>
+
+  <form id="register" hidden>
+    <label>Choose a name
+      <input name="username" autocomplete="nickname" required minlength="3" maxlength="20"
+             pattern="[A-Za-z0-9_]+">
+    </label>
+    <button>Start playing</button>
+    <p>Your account is remembered in this browser only. Clearing cookies loses it.</p>
+  </form>
+
+  <section id="game" hidden>
+    <p>You are <strong id="name"></strong> and you produce <strong id="good"></strong>.</p>
+    <p>Goods on the market:</p>
+    <ul id="goods"></ul>
+  </section>
 </body>
 </html>

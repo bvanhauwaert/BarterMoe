@@ -1,21 +1,72 @@
-const status = document.querySelector('#status');
-const goods = document.querySelector('#goods');
+const $ = (selector) => document.querySelector(selector);
+const status = $('#status');
+const form = $('#register');
+const game = $('#game');
 
-const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-const socket = new WebSocket(`${protocol}//${location.host}/ws`);
+async function api(path, body) {
+  const response = await fetch(path, body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
 
-socket.addEventListener('message', (event) => {
-  const message = JSON.parse(event.data);
-  if (message.type !== 'hello') return;
+function showGame(user) {
+  form.hidden = true;
+  game.hidden = false;
+  $('#name').textContent = user.name;
+  $('#good').textContent = user.good;
+  connect();
+}
 
-  status.textContent = 'Connected';
-  goods.replaceChildren(...message.goods.map((name) => {
-    const item = document.createElement('li');
-    item.textContent = name;
-    return item;
-  }));
+function connect() {
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(`${protocol}//${location.host}/ws`);
+  status.textContent = 'Connecting…';
+
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data);
+    if (message.type !== 'hello') return;
+
+    status.textContent = 'Connected';
+    $('#goods').replaceChildren(...message.goods.map((name) => {
+      const item = document.createElement('li');
+      item.textContent = name;
+      return item;
+    }));
+  });
+
+  socket.addEventListener('close', () => {
+    status.textContent = 'Disconnected. Reload to try again.';
+  });
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  status.textContent = 'One moment…';
+  try {
+    const { user } = await api('/api/register', Object.fromEntries(new FormData(form)));
+    showGame(user);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 });
 
-socket.addEventListener('close', () => {
-  status.textContent = 'Disconnected. Reload to try again.';
-});
+try {
+  const { user } = await api('/api/me');
+  if (user) {
+    showGame(user);
+  } else {
+    status.textContent = '';
+    form.hidden = false;
+  }
+} catch {
+  status.textContent = 'Cannot reach the server. Reload to try again.';
+}

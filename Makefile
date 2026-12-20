@@ -2,6 +2,7 @@
 #   make deps    fetch uWebSockets (once)
 #   make         build build/bartermoe
 #   make run     build and start on http://localhost:3000
+#   make test    build and run all tests
 #   make DEBUG=1 build with sanitizers, in build/debug
 
 UWS_VERSION := v20.81.0
@@ -20,23 +21,33 @@ OPT := -O2
 endif
 
 CFLAGS := -std=c11 -D_GNU_SOURCE $(OPT)
-CXXFLAGS := -std=c++20 $(OPT) $(WARNINGS)
-LDFLAGS := $(OPT)
+CXXFLAGS := -std=c++20 -pthread $(OPT) $(WARNINGS)
+LDFLAGS := -pthread $(OPT)
+LDLIBS := -lsqlite3 -lsodium
 
 BIN := $(BUILD)/bartermoe
 
 # uSockets sources only exist after "make deps".
 USOCKETS_SRC := $(wildcard $(USOCKETS)/*.c $(USOCKETS)/eventing/*.c)
-OBJ := $(BUILD)/main.o $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
+ACCOUNT_OBJ := $(BUILD)/db.o $(BUILD)/auth.o
+OBJ := $(BUILD)/main.o $(ACCOUNT_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
+TEST_BIN := $(BUILD)/test_accounts
 
-.PHONY: all run deps clean
+.PHONY: all run test deps clean
 
 all: $(BIN)
 
 $(BIN): $(OBJ)
-	$(CXX) $(LDFLAGS) $^ -o $@
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(BUILD)/main.o: server/main.cpp | $(UWS)
+$(TEST_BIN): tests/test_accounts.cpp $(ACCOUNT_OBJ)
+	$(CXX) $(CXXFLAGS) -MMD -MP $(filter %.cpp %.o,$^) $(LDLIBS) -o $@
+
+test: $(BIN) $(TEST_BIN)
+	./$(TEST_BIN)
+	sh tests/http_test.sh $(BIN)
+
+$(BUILD)/%.o: server/%.cpp | $(UWS)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
@@ -57,4 +68,4 @@ run: $(BIN)
 clean:
 	rm -rf build
 
--include $(OBJ:.o=.d)
+-include $(OBJ:.o=.d) $(TEST_BIN).d

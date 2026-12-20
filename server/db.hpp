@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+struct sqlite3;
+
+inline constexpr const char *kGoods[] = {"wood", "bread", "iron"};
+
+struct User {
+    std::int64_t id = 0;
+    std::string name;
+    std::string good;
+};
+
+// All access to the database. Use from one thread only.
+// Methods throw std::runtime_error if SQLite fails.
+class Database {
+public:
+    explicit Database(const std::string &path);
+    ~Database();
+    Database(const Database &) = delete;
+    Database &operator=(const Database &) = delete;
+
+    // Gives the new player the good that the fewest players produce.
+    // Returns nothing if the name is taken (ignoring case).
+    std::optional<User> createUser(std::string_view name, std::string_view tokenKey);
+    // Looks a player up by what tokenKey() made of their token.
+    std::optional<User> findByToken(std::string_view tokenKey);
+
+private:
+    void exec(const char *sql);
+    bool nameTaken(std::string_view name);
+
+    sqlite3 *db_ = nullptr;
+};

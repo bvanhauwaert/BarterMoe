@@ -1,24 +1,47 @@
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include <nlohmann/json.hpp>
 
 #include "App.h"
+#include "auth.hpp"
+#include "db.hpp"
 
 namespace {
 
-constexpr int kPort = 3000;
+using json = nlohmann::json;
+using Response = uWS::HttpResponse<false>;
+
+constexpr int kDefaultPort = 3000;
+// Browsers keep a cookie for at most 400 days; each visit starts that over.
+constexpr long kCookieSeconds = 400L * 24 * 60 * 60;
+constexpr std::size_t kMaxBody = 1024;
 
 struct Asset {
     std::string type;
     std::string body;
 };
 
-struct Player {};
+struct Player {
+    std::string name;
+    std::string good;
+};
+
+struct Server {
+    Database db;
+    bool secureCookies = false;
+
+    explicit Server(const std::string &dbPath) : db(dbPath) {}
+};
 
 // Only the files listed here are served, so a request can never reach
 // anything else on disk. They are read once, at startup.
@@ -43,18 +66,102 @@ bool loadAssets(std::map<std::string, Asset, std::less<>> &assets) {
     return true;
 }
 
-}  // namespace
+std::string_view cookieValue(std::string_view header, std::string_view name) {
+    while (!header.empty()) {
+        const auto end = header.find(';');
+        std::string_view pair = header.substr(0, end);
+        header = end == std::string_view::npos ? "" : header.substr(end + 1);
+        while (pair.starts_with(' ')) pair.remove_prefix(1);
+        if (pair.starts_with(name) && pair.substr(name.size()).starts_with('='))
+            return pair.substr(name.size() + 1);
+    }
+    return {};
+}
 
-int main() {
-    std::map<std::string, Asset, std::less<>> assets;
-    if (!loadAssets(assets)) return 1;
+// HttpOnly keeps the token out of reach of page scripts.
+std::string tokenCookie(const Server &server, std::string_view token) {
+    return "token=" + std::string(token) + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+           std::to_string(kCookieSeconds) + (server.secureCookies ? "; Secure" : "");
+}
 
-    // Game rules live on the server and are sent to the browser.
-    const std::string hello =
-        nlohmann::json{{"type", "hello"}, {"goods", {"wood", "bread", "iron"}}}.dump();
+json describe(const User &user) { return {{"name", user.name}, {"good", user.good}}; }
 
-    bool listening = false;
+void reply(Response *res, const char *status, const json &body, const std::string &setCookie = {}) {
+    res->cork([&] {
+        res->writeStatus(status)
+            ->writeHeader("Content-Type", "application/json")
+            ->writeHeader("Cache-Control", "no-store");
+        if (!setCookie.empty()) res->writeHeader("Set-Cookie", setCookie);
+        res->end(body.dump());
+    });
+}
 
+void replyError(Response *res, const char *status, const char *message) {
+    reply(res, status, {{"error", message}});
+}
+
+// Runs work, turning an exception into a 500 reply instead of ending the server.
+template <typename Work>
+void guarded(Response *res, Work &&work) {
+    try {
+        work();
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        replyError(res, "500 Internal Server Error", "Something went wrong.");
+    }
+}
+
+std::optional<User> findPlayer(Server &server, std::string_view token) {
+    if (token.empty()) return std::nullopt;
+    return server.db.findByToken(tokenKey(token));
+}
+
+// "token" is what the browser already has, if anything.
+void registerPlayer(Server &server, Response *res, const std::string &token,
+                    const std::string &body) {
+    // A second tab must not replace an account, which could never be recovered.
+    if (const auto user = findPlayer(server, token))
+        return reply(res, "200 OK", {{"user", describe(*user)}});
+
+    const json input = json::parse(body, nullptr, false);
+    if (!input.is_object() || !input.contains("username") || !input["username"].is_string())
+        return replyError(res, "400 Bad Request", "Send a username.");
+
+    const auto name = input["username"].get<std::string>();
+    if (!validUsername(name))
+        return replyError(res, "400 Bad Request",
+                          "A name is 3 to 20 letters, digits or underscores.");
+
+    const std::string fresh = newToken();
+    const auto user = server.db.createUser(name, tokenKey(fresh));
+    if (!user) return replyError(res, "409 Conflict", "That name is taken.");
+    reply(res, "200 OK", {{"user", describe(*user)}}, tokenCookie(server, fresh));
+}
+
+void registerRoute(Server &server, Response *res, uWS::HttpRequest *req) {
+    // Requiring JSON stops other sites from posting here with a plain form.
+    if (!req->getHeader("content-type").starts_with("application/json"))
+        return replyError(res, "415 Unsupported Media Type", "Send JSON.");
+
+    // The request is gone once this returns, so copy what is needed later.
+    std::string token(cookieValue(req->getHeader("cookie"), "token"));
+
+    // If the browser disconnects, uWebSockets drops the handlers below.
+    res->onAborted([] {});
+    res->onData([&server, res, token = std::move(token), body = std::string(),
+                 rejected = false](std::string_view chunk, bool last) mutable {
+        if (rejected) return;
+        if (body.size() + chunk.size() > kMaxBody) {
+            rejected = true;
+            return replyError(res, "413 Payload Too Large", "Request too large.");
+        }
+        body.append(chunk);
+        if (last) guarded(res, [&] { registerPlayer(server, res, token, body); });
+    });
+}
+
+void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets, int port,
+         bool &listening) {
     uWS::App()
         .get("/*",
              [&assets](auto *res, auto *req) {
@@ -65,20 +172,83 @@ int main() {
                  }
                  res->writeHeader("Content-Type", it->second.type)->end(it->second.body);
              })
-        .ws<Player>("/ws",
-                    {
-                        .maxPayloadLength = 4 * 1024,
-                        .open = [&hello](auto *ws) { ws->send(hello, uWS::OpCode::TEXT); },
-                    })
+        .get("/api/me",
+             [&server](auto *res, auto *req) {
+                 guarded(res, [&] {
+                     const auto token = cookieValue(req->getHeader("cookie"), "token");
+                     const auto user = findPlayer(server, token);
+                     if (!user) return reply(res, "200 OK", {{"user", nullptr}});
+                     reply(res, "200 OK", {{"user", describe(*user)}}, tokenCookie(server, token));
+                 });
+             })
+        .post("/api/register",
+              [&server](auto *res, auto *req) { registerRoute(server, res, req); })
+        .ws<Player>(
+            "/ws",
+            {
+                .maxPayloadLength = 4 * 1024,
+                .upgrade =
+                    [&server](auto *res, auto *req, auto *context) {
+                        guarded(res, [&] {
+                            const auto user =
+                                findPlayer(server, cookieValue(req->getHeader("cookie"), "token"));
+                            if (!user)
+                                return replyError(res, "401 Unauthorized", "Register first.");
+                            res->template upgrade<Player>(
+                                {user->name, user->good}, req->getHeader("sec-websocket-key"),
+                                req->getHeader("sec-websocket-protocol"),
+                                req->getHeader("sec-websocket-extensions"), context);
+                        });
+                    },
+                .open =
+                    [](auto *ws) {
+                        const Player *player = ws->getUserData();
+                        const json hello = {{"type", "hello"},
+                                            {"user", {{"name", player->name}, {"good", player->good}}},
+                                            {"goods", kGoods}};
+                        ws->send(hello.dump(), uWS::OpCode::TEXT);
+                    },
+            })
         // Loopback only: a reverse proxy handles HTTPS and public traffic.
-        .listen("127.0.0.1", kPort,
-                [&listening](auto *token) {
+        .listen("127.0.0.1", port,
+                [&listening, port](auto *token) {
                     listening = token != nullptr;
-                    if (listening) std::printf("listening on http://localhost:%d\n", kPort);
-                    else std::fprintf(stderr, "cannot listen on port %d\n", kPort);
+                    if (listening) std::printf("listening on http://localhost:%d\n", port);
+                    else std::fprintf(stderr, "cannot listen on port %d\n", port);
                     std::fflush(stdout);
                 })
         .run();
+}
 
+}  // namespace
+
+// Settings come from the environment:
+//   BARTERMOE_DB              database file (default data/bartermoe.db)
+//   BARTERMOE_PORT            default 3000
+//   BARTERMOE_SECURE_COOKIE   set to 1 when served over HTTPS
+int main() {
+    std::map<std::string, Asset, std::less<>> assets;
+    if (!loadAssets(assets)) return 1;
+    if (!initAuth()) {
+        std::fprintf(stderr, "cannot start libsodium\n");
+        return 1;
+    }
+
+    const char *dbPath = std::getenv("BARTERMOE_DB");
+    const char *port = std::getenv("BARTERMOE_PORT");
+    const char *secure = std::getenv("BARTERMOE_SECURE_COOKIE");
+
+    bool listening = false;
+    try {
+        const std::filesystem::path path = dbPath ? dbPath : "data/bartermoe.db";
+        if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
+
+        Server server(path.string());
+        server.secureCookies = secure && std::string_view(secure) == "1";
+        run(server, assets, port ? std::atoi(port) : kDefaultPort, listening);
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
     return listening ? 0 : 1;
 }
