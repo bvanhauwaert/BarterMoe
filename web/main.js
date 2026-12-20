@@ -17,8 +17,6 @@ async function api(path, body) {
 function showGame(user) {
   form.hidden = true;
   game.hidden = false;
-  $('#name').textContent = user.name;
-  $('#good').textContent = user.good;
   $('#land').textContent = `${user.land / 10_000} ha`;
   connect();
 }
@@ -33,11 +31,6 @@ function connect() {
     if (message.type !== 'hello') return;
 
     status.textContent = 'Connected';
-    $('#goods').replaceChildren(...message.goods.map((name) => {
-      const item = document.createElement('li');
-      item.textContent = name;
-      return item;
-    }));
   });
 
   socket.addEventListener('close', () => {

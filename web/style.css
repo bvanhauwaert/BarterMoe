@@ -1,6 +1,6 @@
 body {
   max-width: 40rem;
-  margin: 2rem auto;
+  margin: 1rem auto;
   padding: 0 1rem;
   font-family: system-ui, sans-serif;
 }
@@ -20,4 +20,11 @@ label,
 input {
   display: grid;
   gap: 0.25rem;
+}
+
+/* Big enough to tap, and text of 16px or more stops iOS zooming on focus. */
+input,
+button {
+  min-height: 2.75rem;
+  font: inherit;
 }
