@@ -67,9 +67,14 @@ Database::Database(const std::string &path) {
             id        INTEGER PRIMARY KEY,
             name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
             token_key TEXT NOT NULL UNIQUE,
-            good      TEXT NOT NULL,
             land      INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS inventory (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            good    TEXT NOT NULL,
+            amount  TEXT NOT NULL,
+            PRIMARY KEY (user_id, good)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS factories (
             id      INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -77,6 +82,10 @@ Database::Database(const std::string &path) {
         );
         CREATE INDEX IF NOT EXISTS factories_by_user ON factories(user_id);
     )sql");
+
+    // Older databases gave each player a single good. Factories replaced that.
+    if (Statement(db_, "SELECT 1 FROM pragma_table_info('users') WHERE name = 'good'").step())
+        exec("ALTER TABLE users DROP COLUMN good");
 }
 
 Database::~Database() { sqlite3_close(db_); }
@@ -93,23 +102,11 @@ bool Database::nameTaken(std::string_view name) {
 std::optional<User> Database::createUser(std::string_view name, std::string_view tokenKey) {
     if (nameTaken(name)) return std::nullopt;
 
-    std::string rarest;
-    std::int64_t fewest = 0;
-    for (const char *good : kGoods) {
-        Statement count(db_, "SELECT COUNT(*) FROM users WHERE good = ?");
-        count.bind(good).step();
-        if (rarest.empty() || count.number(0) < fewest) {
-            rarest = good;
-            fewest = count.number(0);
-        }
-    }
-
     // All or nothing, so that no player ends up without their factories.
     exec("BEGIN");
     try {
-        Statement insert(db_,
-                         "INSERT INTO users (name, token_key, good, land) VALUES (?, ?, ?, ?)");
-        insert.bind(name).bind(tokenKey).bind(rarest).bind(kStartingLand).step();
+        Statement insert(db_, "INSERT INTO users (name, token_key, land) VALUES (?, ?, ?)");
+        insert.bind(name).bind(tokenKey).bind(kStartingLand).step();
 
         const std::int64_t userId = sqlite3_last_insert_rowid(db_);
         for (const char *kind : kStartingFactories) {
@@ -125,9 +122,13 @@ std::optional<User> Database::createUser(std::string_view name, std::string_view
 }
 
 std::optional<User> Database::findByToken(std::string_view tokenKey) {
-    Statement query(db_, "SELECT id, name, good, land FROM users WHERE token_key = ?");
+    Statement query(db_, "SELECT id, name, land FROM users WHERE token_key = ?");
     if (!query.bind(tokenKey).step()) return std::nullopt;
-    User user{query.number(0), query.text(1), query.text(2), query.number(3), {}};
+    User user{query.number(0), query.text(1), query.number(2), {}, {}};
+
+    Statement inventory(db_, "SELECT good, amount FROM inventory WHERE user_id = ?");
+    inventory.bind(user.id);
+    while (inventory.step()) user.inventory[inventory.text(0)] = inventory.text(1);
 
     Statement factories(db_, "SELECT kind FROM factories WHERE user_id = ? ORDER BY id");
     factories.bind(user.id);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,10 +9,8 @@
 
 struct sqlite3;
 
-inline constexpr const char *kGoods[] = {"wood", "bread", "iron"};
-
-// Land is in square metres. New players get one hectare.
-inline constexpr std::int64_t kStartingLand = 10'000;
+// Every good in the game, in the order the inventory lists them.
+inline constexpr const char *kGoods[] = {"wood", "grain"};
 
 struct FactoryType {
     const char *kind;  // as stored in the database
@@ -27,12 +26,17 @@ inline constexpr FactoryType kFactoryTypes[] = {
 // What a new player gets.
 inline constexpr const char *kStartingFactories[] = {"forestry", "farm"};
 
+// Land is in square metres. New players get one hectare.
+inline constexpr std::int64_t kStartingLand = 10'000;
+
 struct User {
     std::int64_t id = 0;
     std::string name;
-    std::string good;
     std::int64_t land = 0;
     std::vector<std::string> factories;  // one kind per factory, oldest first
+    // Amount per good, as a decimal integer of any size. A good that is not
+    // listed here is one the player has none of.
+    std::map<std::string, std::string> inventory;
 };
 
 // All access to the database. Use from one thread only.
@@ -44,7 +48,6 @@ public:
     Database(const Database &) = delete;
     Database &operator=(const Database &) = delete;
 
-    // Gives the new player the good that the fewest players produce.
     // Returns nothing if the name is taken (ignoring case).
     std::optional<User> createUser(std::string_view name, std::string_view tokenKey);
     // Looks a player up by what tokenKey() made of their token.

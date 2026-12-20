@@ -1,3 +1,5 @@
+#include <sqlite3.h>
+
 #include <cstdio>
 #include <string>
 
@@ -39,15 +41,39 @@ int main() {
     const std::vector<std::string> starting = {"forestry", "farm"};
     CHECK(first->factories == starting);
     CHECK(db.findByToken("key2")->factories == starting);
-    CHECK(first->good == "wood");
-    CHECK(second->good == "bread");
-    CHECK(third->good == "iron");
-    CHECK(fourth->good == "wood");
+    CHECK(first->inventory.empty());
 
     CHECK(!db.createUser("ALICE", "key5"));
     CHECK(db.findByToken("key1") && db.findByToken("key1")->name == "Alice");
     CHECK(!db.findByToken("key5"));
     CHECK(!db.findByToken("' OR 1=1 --"));
+
+    // A database from before factories, with a single good per player, still opens.
+    const char *path = "/tmp/bartermoe-test-old.db";
+    std::remove(path);
+    sqlite3 *old = nullptr;
+    CHECK(sqlite3_open(path, &old) == SQLITE_OK);
+    CHECK(sqlite3_exec(old,
+                       "CREATE TABLE users (id INTEGER PRIMARY KEY,"
+                       " name TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+                       " token_key TEXT NOT NULL UNIQUE, good TEXT NOT NULL,"
+                       " land INTEGER NOT NULL);"
+                       "INSERT INTO users VALUES (1, 'old_player', 'oldkey', 'iron', 10000);",
+                       nullptr, nullptr, nullptr) == SQLITE_OK);
+    {
+        Database upgraded(path);
+        CHECK(upgraded.findByToken("oldkey") &&
+              upgraded.findByToken("oldkey")->name == "old_player");
+        CHECK(upgraded.createUser("new_player", "newkey"));
+
+        // Amounts far beyond 64 bits come back exactly.
+        const std::string huge = "123456789012345678901234567890";
+        const std::string insert = "INSERT INTO inventory VALUES (1, 'wood', '" + huge + "')";
+        CHECK(sqlite3_exec(old, insert.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+        CHECK(upgraded.findByToken("oldkey")->inventory.at("wood") == huge);
+    }
+    sqlite3_close(old);
+    std::remove(path);
 
     if (failures == 0) std::printf("account tests passed\n");
     return failures == 0 ? 0 : 1;

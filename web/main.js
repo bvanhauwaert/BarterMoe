@@ -26,6 +26,15 @@ function showGame(user) {
     return item;
   }));
   $('#no-factories').hidden = user.factories.length > 0;
+  $('#inventory').replaceChildren(...user.inventory.map(({ good, amount }) => {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = good;
+    const count = document.createElement('strong');
+    count.textContent = amount;
+    item.append(name, count);
+    return item;
+  }));
   connect();
 }
 

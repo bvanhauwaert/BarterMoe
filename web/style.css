@@ -25,6 +25,33 @@ h2 {
   border-radius: 0.5rem;
 }
 
+/* Tall enough to tap. */
+summary {
+  padding: 0.75rem 0;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+#inventory {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#inventory li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #ddd;
+}
+
+/* Very large amounts wrap instead of widening the page. */
+#inventory strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* "hidden" must win over the display rules below. */
 [hidden] {
   display: none !important;

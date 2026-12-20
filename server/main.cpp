@@ -91,10 +91,17 @@ json describe(const User &user) {
                 factories.push_back({{"name", type.name}, {"produces", type.produces}});
         }
     }
+    // Amounts go as strings: JavaScript numbers cannot hold big integers exactly.
+    json inventory = json::array();
+    for (const char *good : kGoods) {
+        const auto it = user.inventory.find(good);
+        inventory.push_back(
+            {{"good", good}, {"amount", it == user.inventory.end() ? "0" : it->second}});
+    }
     return {{"name", user.name},
-            {"good", user.good},
             {"land", user.land},
-            {"factories", std::move(factories)}};
+            {"factories", std::move(factories)},
+            {"inventory", std::move(inventory)}};
 }
 
 void reply(Response *res, const char *status, const json &body, const std::string &setCookie = {}) {
@@ -214,8 +221,7 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                 .open =
                     [](auto *ws) {
                         const json hello = {{"type", "hello"},
-                                            {"user", describe(ws->getUserData()->user)},
-                                            {"goods", kGoods}};
+                                            {"user", describe(ws->getUserData()->user)}};
                         ws->send(hello.dump(), uWS::OpCode::TEXT);
                     },
             })

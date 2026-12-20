@@ -1,6 +1,7 @@
 # BarterMoe
 
-An incremental web game: produce one good, barter with other players for the rest.
+An incremental web game: build factories that produce goods, and barter with other
+players.
 
 - `server/` C++20 game server (uWebSockets)
 - `web/` plain HTML and JavaScript, no build step
