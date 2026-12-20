@@ -112,7 +112,8 @@ Database::Database(const std::string &path) {
         CREATE TABLE IF NOT EXISTS factories (
             id      INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            kind    TEXT NOT NULL
+            kind    TEXT NOT NULL,
+            level   INTEGER NOT NULL DEFAULT 1
         );
         CREATE INDEX IF NOT EXISTS factories_by_user ON factories(user_id);
         -- AUTOINCREMENT: an id is never reused, so a stale "accept" cannot hit
@@ -131,6 +132,11 @@ Database::Database(const std::string &path) {
     // Older databases gave each player a single good. Factories replaced that.
     if (Statement(db_, "SELECT 1 FROM pragma_table_info('users') WHERE name = 'good'").step())
         exec("ALTER TABLE users DROP COLUMN good");
+    // Factories from before upgrades are all at level 1.
+    if (!Statement(db_, "SELECT 1 FROM pragma_table_info('factories') WHERE name = 'level'")
+             .step()) {
+        exec("ALTER TABLE factories ADD COLUMN level INTEGER NOT NULL DEFAULT 1");
+    }
 }
 
 Database::~Database() { sqlite3_close(db_); }
@@ -167,9 +173,12 @@ std::optional<User> Database::findById(std::int64_t userId) {
     inventory.bind(user.id);
     while (inventory.step()) user.inventory[inventory.text(0)] = inventory.text(1);
 
-    Statement factories(db_, "SELECT kind FROM factories WHERE user_id = ? ORDER BY id");
+    Statement factories(
+        db_, "SELECT id, kind, level FROM factories WHERE user_id = ? ORDER BY id");
     factories.bind(user.id);
-    while (factories.step()) user.factories.push_back(factories.text(0));
+    while (factories.step())
+        user.factories.push_back(
+            {factories.number(0), factories.text(1), static_cast<int>(factories.number(2))});
     return user;
 }
 
@@ -183,9 +192,10 @@ void Database::update(const std::function<void(World &)> &change) {
 
     World world;
     Statement factories(db_,
-                        "SELECT user_id, kind, COUNT(*) FROM factories GROUP BY user_id, kind");
+                        "SELECT user_id, id, kind, level FROM factories ORDER BY id");
     while (factories.step())
-        world[factories.number(0)].factories[factories.text(1)] = factories.number(2);
+        world[factories.number(0)].factories.push_back(
+            {factories.number(1), factories.text(2), static_cast<int>(factories.number(3))});
 
     Statement inventory(db_, "SELECT user_id, good, amount FROM inventory");
     while (inventory.step())
@@ -354,4 +364,26 @@ std::vector<Offer> Database::offersBy(std::int64_t userId) {
     std::vector<Offer> offers;
     while (query.step()) offers.push_back(readOffer(query));
     return offers;
+}
+
+Upgrade Database::upgradeFactory(std::int64_t userId, std::int64_t factoryId) {
+    Transaction transaction(db_);
+
+    Statement query(db_, "SELECT kind, level FROM factories WHERE id = ? AND user_id = ?");
+    if (!query.bind(factoryId).bind(userId).step()) return Upgrade::NoSuchFactory;
+    const FactoryType *type = findFactoryType(query.text(0));
+    if (!type) return Upgrade::NoSuchFactory;
+    const int level = static_cast<int>(query.number(1));
+
+    const mpz_class cost = upgradeCost(*type, level);
+    for (const char *good : kUpgradeGoods) {
+        const mpz_class held = amountOf(userId, good);
+        if (held < cost) return Upgrade::NotEnough;  // undoes what was taken
+        setAmount(userId, good, held - cost);
+    }
+
+    Statement raise(db_, "UPDATE factories SET level = level + 1 WHERE id = ?");
+    raise.bind(factoryId).step();
+    transaction.commit();
+    return Upgrade::Done;
 }

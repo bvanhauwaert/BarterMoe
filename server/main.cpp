@@ -99,11 +99,26 @@ std::int64_t freeLand(const User &user) {
 
 json describe(const User &user) {
     json factories = json::array();
-    for (const std::string &kind : user.factories) {
-        for (const FactoryType &type : kFactoryTypes) {
-            if (kind == type.kind)
-                factories.push_back({{"name", type.name}, {"produces", type.produces}});
+    for (const Factory &factory : user.factories) {
+        const FactoryType *type = findFactoryType(factory.kind);
+        if (!type) continue;
+
+        const mpz_class cost = upgradeCost(*type, factory.level);
+        json needed = json::array();
+        bool canUpgrade = true;
+        for (const char *good : kUpgradeGoods) {
+            needed.push_back({{"good", good}, {"amount", cost.get_str()}});
+            const auto it = user.inventory.find(good);
+            if (it == user.inventory.end() || mpz_class(it->second, 10) < cost) canUpgrade = false;
         }
+        factories.push_back({{"id", factory.id},
+                             {"name", type->name},
+                             {"produces", type->produces},
+                             {"level", factory.level},
+                             {"rate", production(factory.level, 1).get_str()},
+                             {"hardness", type->hardness},
+                             {"cost", std::move(needed)},
+                             {"canUpgrade", canUpgrade}});
     }
     // Amounts go as strings: JavaScript numbers cannot hold big integers exactly.
     json inventory = json::array();
@@ -312,8 +327,8 @@ void postOffer(Server &server, Response *res, const std::string &token, const st
     replyTrade(server, res, user->id, result, matched);
 }
 
-// The offer id in a request, or 0, which no offer has.
-std::int64_t offerId(const std::string &body) {
+// The id in a request, or 0, which nothing has.
+std::int64_t requestedId(const std::string &body) {
     const json input = json::parse(body, nullptr, false);
     if (!input.is_object() || !input.contains("id") || !input["id"].is_number_integer()) return 0;
     return input["id"].get<std::int64_t>();
@@ -322,7 +337,7 @@ std::int64_t offerId(const std::string &body) {
 void cancelOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
     const auto user = findPlayer(server, token);
     if (!user) return replyError(res, "401 Unauthorized", "Register first.");
-    replyTrade(server, res, user->id, server.db.cancelOffer(user->id, offerId(body)));
+    replyTrade(server, res, user->id, server.db.cancelOffer(user->id, requestedId(body)));
 }
 
 void acceptOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
@@ -330,10 +345,28 @@ void acceptOffer(Server &server, Response *res, const std::string &token, const 
     if (!user) return replyError(res, "401 Unauthorized", "Register first.");
 
     std::int64_t sellerId = 0;
-    const Trade result = server.db.acceptOffer(user->id, offerId(body), sellerId);
+    const Trade result = server.db.acceptOffer(user->id, requestedId(body), sellerId);
     Matched matched;
     if (result == Trade::Done) matched.sellers.insert(sellerId);
     replyTrade(server, res, user->id, result, matched);
+}
+
+void upgradeFactory(Server &server, Response *res, const std::string &token,
+                    const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    switch (server.db.upgradeFactory(user->id, requestedId(body))) {
+        case Upgrade::NotEnough:
+            return replyError(res, "409 Conflict", "You don't have enough for that yet.");
+        case Upgrade::NoSuchFactory:
+            return replyError(res, "404 Not Found", "You have no such factory.");
+        case Upgrade::Done:
+            break;
+    }
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK", {{"user", describe(*updated)}});
 }
 
 // Handles a POST with a small JSON body, calling "handle" once it has arrived.
@@ -404,6 +437,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, cancelOffer); })
         .post("/api/register",
               [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
+        .post("/api/factories/upgrade",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, upgradeFactory); })
         .post("/api/factories",
               [&server](auto *res, auto *req) { postRoute(server, res, req, buildFactory); })
         .ws<Player>(

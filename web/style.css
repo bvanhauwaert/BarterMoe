@@ -16,8 +16,8 @@ h2 {
   list-style: none;
 }
 
-#factories li,
-.card {
+.card,
+#factories li {
   padding: 0.75rem;
   border: 1px solid #ccc;
   border-radius: 0.5rem;
@@ -52,10 +52,39 @@ select {
   display: none;
 }
 
-#factories li {
+
+/* A factory opens to show its level and what the next one takes. */
+#factories summary {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
+  padding: 0.25rem 0;
+  list-style: none;
+}
+
+#factories summary::-webkit-details-marker {
+  display: none;
+}
+
+#factories summary span {
+  font-weight: normal;
+  text-decoration: underline;
+}
+
+#factories dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+}
+
+#factories dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+#factories button {
+  width: 100%;
 }
 
 /* Tall enough to tap. */

@@ -17,7 +17,7 @@ struct User {
     std::int64_t id = 0;
     std::string name;
     std::int64_t land = 0;
-    std::vector<std::string> factories;  // one kind per factory, oldest first
+    std::vector<Factory> factories;      // oldest first
     // Amount per good, as a decimal integer of any size. A good that is not
     // listed here is one the player has none of.
     std::map<std::string, std::string> inventory;
@@ -35,6 +35,8 @@ struct Offer {
 };
 
 enum class Trade { Done, NotEnough, TooManyOffers, NoSuchOffer, OwnOffer };
+
+enum class Upgrade { Done, NotEnough, NoSuchFactory };
 
 // What posting an offer traded right away.
 struct Matched {
@@ -57,6 +59,8 @@ public:
     std::optional<User> findByToken(std::string_view tokenKey);
     std::optional<User> findById(std::int64_t userId);
     void addFactory(std::int64_t userId, std::string_view kind);
+    // Pays for the next level, and moves the factory up to it.
+    Upgrade upgradeFactory(std::int64_t userId, std::int64_t factoryId);
 
     // Barter. Each of these happens completely or not at all.
 
@@ -73,7 +77,8 @@ public:
     std::vector<Offer> offersFor(std::string_view giveGood, std::string_view wantGood);
     std::vector<Offer> offersBy(std::int64_t userId);
 
-    // Lets "change" alter every player's inventory, and saves what it altered.
+    // Lets "change" alter every player's holdings, and saves the inventories it
+    // altered.
     // All of it is saved, or none of it.
     void update(const std::function<void(World &)> &change);
 

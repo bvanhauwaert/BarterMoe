@@ -34,13 +34,13 @@ int main() {
 
     // The rules on their own, without a database.
     World world;
-    world[1].factories["forestry"] = 3;
+    for (int i = 0; i < 3; ++i) world[1].factories.push_back({i, "forestry"});
     world[2];
     simulate(world, 5);
     CHECK(world[1].inventory.at("wood") == 15);
     CHECK(!world[1].inventory.count("grain"));
     CHECK(world[2].inventory.empty());
-    world[2].factories["goldmine"] = 2;
+    for (int i = 3; i < 5; ++i) world[2].factories.push_back({i, "goldmine"});
     simulate(world, 5);
     CHECK(world[2].inventory.at("gold") == 10);
 
@@ -184,6 +184,44 @@ int main() {
         }
     }
 
+    // Upgrading factories.
+    {
+        // Half as much again per level, and what is left over is lost.
+        CHECK(production(1, 1) == 1 && production(2, 1) == 1 && production(3, 1) == 2);
+        CHECK(production(2, 5) == 7);
+
+        Database works(":memory:");
+        const auto id = works.createUser("uma", "u")->id;
+        const auto other = works.createUser("vic", "v")->id;
+        works.addFactory(id, "goldmine");
+        const auto mine = works.findById(id)->factories[0].id;
+        const auto give = [&](int wood, int grain) {
+            works.update([&](World &world) {
+                world[id].inventory["wood"] = wood;
+                world[id].inventory["grain"] = grain;
+            });
+        };
+        const auto held = [&](const char *good) { return works.findById(id)->inventory.at(good); };
+
+        give(100, 99);  // not enough grain, so no wood is taken either
+        CHECK(works.upgradeFactory(id, mine) == Upgrade::NotEnough);
+        CHECK(held("wood") == "100" && held("grain") == "99");
+        give(150, 100);
+        CHECK(works.upgradeFactory(other, mine) == Upgrade::NoSuchFactory);
+        CHECK(works.upgradeFactory(id, mine) == Upgrade::Done);
+        CHECK(held("wood") == "50" && held("grain") == "0");
+        CHECK(works.findById(id)->factories[0].level == 2);
+
+        give(5000, 4999);  // the gold mine's next level takes 50 times more
+        CHECK(works.upgradeFactory(id, mine) == Upgrade::NotEnough);
+        give(5000, 5000);
+        CHECK(works.upgradeFactory(id, mine) == Upgrade::Done);
+        works.update([](World &world) { simulate(world, 10); });
+        CHECK(held("gold") == "22");  // 2.25 a second, rounded down for the 10
+
+        CHECK(upgradeCost(*findFactoryType("farm"), 4) == 800);
+    }
+
     // A database from before factories, with a single good per player, still opens.
     const char *path = "/tmp/bartermoe-test-old.db";
     std::remove(path);
@@ -194,6 +232,8 @@ int main() {
                        " name TEXT NOT NULL UNIQUE COLLATE NOCASE,"
                        " token_key TEXT NOT NULL UNIQUE, good TEXT NOT NULL,"
                        " land INTEGER NOT NULL);"
+                       "CREATE TABLE factories (id INTEGER PRIMARY KEY,"
+                       " user_id INTEGER NOT NULL, kind TEXT NOT NULL);"
                        "INSERT INTO users VALUES (1, 'old_player', 'oldkey', 'iron', 10000);",
                        nullptr, nullptr, nullptr) == SQLITE_OK);
     {

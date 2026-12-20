@@ -63,9 +63,13 @@ deps:
 	git clone --depth 1 --branch $(UWS_VERSION) https://github.com/uNetworking/uWebSockets.git $(UWS)
 	git -C $(UWS) submodule update --init --depth 1 uSockets
 
-# An artificial player, against an already running server.
+# An artificial player, against an already running server. Set empty here so
+# that environment variables do not count: WSL sets NAME to the computer's name.
+KIND =
+NAME =
+
 bot:
-	bash tools/bot.sh $(KIND) $(NAME)
+	bash tools/bot.sh "$(KIND)" "$(NAME)"
 
 run: $(BIN)
 	./$(BIN)

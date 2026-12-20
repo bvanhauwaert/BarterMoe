@@ -24,17 +24,63 @@ function formatAmount(digits) {
   return `${digits[0]}.${digits.slice(1, 3)}e${digits.length - 1}`;
 }
 
+// One card per factory, kept between ticks so that an opened one stays open and
+// its button can be tapped.
+const cards = new Map();
+
+function factoryCard(id) {
+  const item = document.createElement('li');
+  item.innerHTML = `
+    <details>
+      <summary><strong></strong><span></span></summary>
+      <dl>
+        <dt>Level</dt><dd class="level"></dd>
+        <dt>Production</dt><dd class="rate"></dd>
+        <dt>Next level costs</dt><dd class="cost"></dd>
+      </dl>
+      <button type="button">Upgrade</button>
+      <p role="alert"></p>
+    </details>`;
+  const button = item.querySelector('button');
+  const error = item.querySelector('p');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      const { user } = await api('/api/factories/upgrade', { id });
+      render(user);
+    } catch (failure) {
+      button.disabled = false;
+      error.textContent = failure.message;
+    }
+  });
+  return item;
+}
+
+function renderFactory(factory) {
+  let item = cards.get(factory.id);
+  if (!item) {
+    item = factoryCard(factory.id);
+    cards.set(factory.id, item);
+    $('#factories').append(item);
+  }
+  const set = (selector, content) => {
+    item.querySelector(selector).textContent = content;
+  };
+  set('strong', factory.name);
+  set('summary span', `level ${factory.level}`);
+  set('.level', factory.level);
+  set('.rate', `${formatAmount(factory.rate)} ${factory.produces} per second`);
+  set('.cost', factory.cost
+    .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(' and '));
+  item.querySelector('button').disabled = !factory.canUpgrade;
+}
+
 function render(user) {
   $('#land').textContent = `${user.land / 10_000} ha`;
   $('#free-land').textContent = `${Math.max(user.freeLand, 0) / 10_000} ha`;
   build.hidden = !user.canBuild;
-  $('#factories').replaceChildren(...user.factories.map((factory) => {
-    const item = document.createElement('li');
-    const name = document.createElement('strong');
-    name.textContent = factory.name;
-    item.append(name, `produces ${factory.produces}`);
-    return item;
-  }));
+  user.factories.forEach(renderFactory);
   $('#no-factories').hidden = user.factories.length > 0;
   const owned = user.inventory.filter(({ amount }) => amount !== '0');
   $('#no-goods').hidden = owned.length > 0;

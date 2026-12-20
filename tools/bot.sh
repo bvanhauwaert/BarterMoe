@@ -1,6 +1,7 @@
 #!/bin/bash
 # An artificial player for testing. It registers, builds a factory, and every so
-# often offers some of what it produced for another good. It plays through the
+# often offers some of what it holds, produced or bought, for another good.
+# It plays through the
 # same web API as anyone else, so the server must already be running.
 #
 # Usage: tools/bot.sh [forestry|farm|goldmine] [name]
@@ -36,20 +37,16 @@ if [[ $me == *'"factories":[]'* ]]; then
     [[ $me == *'"error"'* ]] && { echo "cannot build $kind: $me" >&2; exit 1; }
     echo "$name: built a $kind"
 fi
-# What it really produces: an earlier run may have built something else.
-own=$(sed -n 's/.*"factories":\[{[^}]*"produces":"\([a-z]*\)".*/\1/p' <<<"$me")
-[[ $own ]] || { echo "$name has no factory it can use" >&2; exit 1; }
-
-others=()
-for good in "${goods[@]}"; do
-    [[ $good != "$own" ]] && others+=("$good")
-done
-
-echo "$name: selling $own. Press Ctrl+C to stop."
+echo "$name: trading. Press Ctrl+C to stop."
 while sleep $((1 + RANDOM % delay)); do
     me=$(get /api/me) || { echo "$name: server gone" >&2; exit 1; }
-    stock=$(sed -n "s/.*\"amount\":\"\([0-9]*\)\",\"good\":\"$own\".*/\1/p" <<<"$me")
-    [[ $stock && $stock != 0 ]] || continue
+
+    # Everything it holds, whether produced or bought, as "good amount" pairs.
+    # Upgrade costs look alike, so only look from the inventory on.
+    mapfile -t held < <(grep -o '"amount":"[1-9][0-9]*","good":"[a-z]*"' \
+        <<<"${me#*\"inventory\":}" | sed 's/"amount":"\([0-9]*\)","good":"\([a-z]*\)"/\2 \1/')
+    ((${#held[@]})) || continue
+    read -r sell stock <<<"${held[RANDOM % ${#held[@]}]}"
 
     # Sell up to 50, or less if it has less. Longer numbers are certainly more.
     most=50
@@ -58,9 +55,13 @@ while sleep $((1 + RANDOM % delay)); do
     # Ask between half and double as much in return.
     want=$((give * (50 + RANDOM % 151) / 100))
     ((want > 0)) || want=1
+    others=()
+    for good in "${goods[@]}"; do
+        [[ $good != "$sell" ]] && others+=("$good")
+    done
     buy=${others[RANDOM % ${#others[@]}]}
 
-    offer="{\"giveGood\":\"$own\",\"give\":\"$give\",\"wantGood\":\"$buy\",\"want\":\"$want\"}"
+    offer="{\"giveGood\":\"$sell\",\"give\":\"$give\",\"wantGood\":\"$buy\",\"want\":\"$want\"}"
     result=$(post /api/offers "$offer")
     if [[ $result == *'Cancel an offer'* ]]; then
         # At the limit: withdraw the oldest, which also returns its goods.
@@ -71,8 +72,8 @@ while sleep $((1 + RANDOM % delay)); do
     if [[ $result == *'"error"'* ]]; then
         echo "$name: $result"
     elif [[ $result == *'"traded"'* ]]; then
-        echo "$name: offered $give $own for $want $buy, and traded at once"
+        echo "$name: offered $give $sell for $want $buy, and traded at once"
     else
-        echo "$name: offered $give $own for $want $buy"
+        echo "$name: offered $give $sell for $want $buy"
     fi
 done

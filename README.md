@@ -17,6 +17,13 @@ make run
 
 Then open http://localhost:3000.
 
+## Factories
+
+Opening a factory shows its level, what it makes and what the next level costs.
+Each level makes half as much again, rounded down to whole goods per second.
+Upgrading consumes wood and grain, never gold: 100 of each at first, times the
+factory's hardness (2, or 50 for the gold mine) for every level after that.
+
 ## Artificial players
 
 With the server running, in another terminal:
@@ -26,7 +33,7 @@ make bot                 # builds a random factory
 make bot KIND=goldmine   # or forestry, farm
 ```
 
-It offers some of its goods for others every few seconds until you press
+It offers some of what it holds, produced or bought, every few seconds until you press
 Ctrl+C. Run several at once for a livelier market.
 
 ## Settings

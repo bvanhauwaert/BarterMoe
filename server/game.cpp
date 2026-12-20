@@ -5,12 +5,10 @@
 
 namespace {
 
-// Each factory makes one of its good per second.
 void produce(Holdings &player, std::int64_t seconds) {
-    for (const FactoryType &type : kFactoryTypes) {
-        const auto it = player.factories.find(type.kind);
-        if (it != player.factories.end())
-            player.inventory[type.produces] += static_cast<long>(it->second * seconds);
+    for (const Factory &factory : player.factories) {
+        const FactoryType *type = findFactoryType(factory.kind);
+        if (type) player.inventory[type->produces] += production(factory.level, seconds);
     }
 }
 

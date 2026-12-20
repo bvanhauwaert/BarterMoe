@@ -79,9 +79,13 @@ build 401 "build without account" farm
 build 400 "build unknown factory" castle -b "$jar"
 expect 415 "build by form post" -b "$jar" -d 'kind=farm' "$base/api/factories"
 build 200 "build a forestry" forestry -b "$jar"
-body_has '"factories":\[{"name":"Forestry","produces":"wood"}\]'
+body_has '"canUpgrade":false,"cost":\[{"amount":"100","good":"wood"},{"amount":"100","good":"grain"}\]'
+body_has '"level":1,"name":"Forestry","produces":"wood","rate":"1"'
 body_has '"freeLand":0'
 build 409 "build without free land" farm -b "$jar"
+expect 409 "upgrade too early" -b "$jar" -H "$json" -d '{"id":1}' "$base/api/factories/upgrade"
+expect 404 "upgrade no factory" -b "$jar" -H "$json" -d '{"id":99}' "$base/api/factories/upgrade"
+expect 401 "upgrade without account" -H "$json" -d '{"id":1}' "$base/api/factories/upgrade"
 
 # The game loop pushes new amounts over the socket, and they keep growing.
 curl -s -m 3 -b "$jar" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
