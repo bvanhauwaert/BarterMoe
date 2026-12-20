@@ -66,6 +66,121 @@ int main() {
     CHECK(!db.findByToken("key5"));
     CHECK(!db.findByToken("' OR 1=1 --"));
 
+    // Barter.
+    CHECK(parseAmount("12") == mpz_class(12));
+    CHECK(parseAmount("007") == mpz_class(7));
+    for (const char *bad : {"", "0", "-1", "+1", "1.5", "1e3", " 1", "abc"})
+        CHECK(!parseAmount(bad));
+    CHECK(!parseAmount(std::string(kMaxDigits + 1, '1')));
+    {
+        Database market(":memory:");
+        const auto ann = market.createUser("ann", "a")->id;
+        const auto ben = market.createUser("ben", "b")->id;
+        market.addFactory(ann, "forestry");
+        market.addFactory(ben, "farm");
+        market.update([](World &world) { simulate(world, 100); });
+        const auto held = [&](std::int64_t id, const char *good) {
+            const auto inventory = market.findById(id)->inventory;
+            const auto it = inventory.find(good);
+            return it == inventory.end() ? std::string("0") : it->second;
+        };
+        std::int64_t seller = 0;
+
+        CHECK(market.postOffer(ann, "wood", 101, "grain", 1) == Trade::NotEnough);
+        CHECK(market.postOffer(ann, "wood", 10, "grain", 5) == Trade::Done);
+        CHECK(held(ann, "wood") == "90");  // set aside
+
+        const auto offer = market.offersBy(ann).at(0).id;
+        CHECK(market.cancelOffer(ben, offer) == Trade::NoSuchOffer);
+        CHECK(market.acceptOffer(ann, offer, seller) == Trade::OwnOffer);
+        CHECK(market.acceptOffer(ben, offer, seller) == Trade::Done);
+        CHECK(seller == ann);
+        CHECK(held(ann, "wood") == "90" && held(ann, "grain") == "5");
+        CHECK(held(ben, "wood") == "10" && held(ben, "grain") == "95");
+        CHECK(market.acceptOffer(ben, offer, seller) == Trade::NoSuchOffer);
+
+        // Too poor to pay: nothing moves.
+        CHECK(market.postOffer(ann, "wood", 1, "grain", 1000) == Trade::Done);
+        const auto dear = market.offersBy(ann).at(0).id;
+        CHECK(dear != offer);
+        CHECK(market.acceptOffer(ben, dear, seller) == Trade::NotEnough);
+        CHECK(held(ben, "grain") == "95" && held(ben, "wood") == "10");
+        CHECK(market.cancelOffer(ann, dear) == Trade::Done);
+        CHECK(held(ann, "wood") == "90");
+
+        // Best price first, then oldest, compared exactly.
+        CHECK(market.postOffer(ann, "wood", 2, "grain", 2) == Trade::Done);  // 1.0
+        CHECK(market.postOffer(ann, "wood", 3, "grain", 2) == Trade::Done);  // 1.5
+        CHECK(market.postOffer(ann, "wood", 1, "grain", 3) == Trade::Done);  // 0.33
+        CHECK(market.postOffer(ann, "wood", 4, "grain", 4) == Trade::Done);  // 1.0
+        const auto best = market.offersFor("wood", "grain");
+        CHECK(best.size() == 4);
+        CHECK(best[0].give == 3 && best[1].give == 2 && best[2].give == 4 && best[3].give == 1);
+        CHECK(market.offersFor("grain", "wood").empty());
+
+        for (int i = 4; i < kMaxOpenOffers; ++i)
+            CHECK(market.postOffer(ann, "wood", 1, "grain", 1) == Trade::Done);
+        CHECK(market.postOffer(ann, "wood", 1, "grain", 1) == Trade::TooManyOffers);
+    }
+
+    // Matching offers trade by themselves.
+    {
+        Database market(":memory:");
+        const auto ann = market.createUser("ann", "a")->id;
+        const auto ben = market.createUser("ben", "b")->id;
+        const auto cat = market.createUser("cat", "c")->id;
+        market.addFactory(ann, "forestry");
+        market.addFactory(ben, "farm");
+        market.addFactory(cat, "farm");
+        market.update([](World &world) { simulate(world, 100); });
+        const auto held = [&](std::int64_t id, const char *good) {
+            const auto inventory = market.findById(id)->inventory;
+            const auto it = inventory.find(good);
+            return it == inventory.end() ? std::string("0") : it->second;
+        };
+        Matched got;
+
+        // Ben asks too much for Ann's price: both offers stay.
+        CHECK(market.postOffer(ann, "wood", 10, "grain", 20) == Trade::Done);
+        CHECK(market.postOffer(ben, "grain", 10, "wood", 10, &got) == Trade::Done);
+        CHECK(got.total.paid == 0 && market.offersBy(ben).size() == 1);
+        CHECK(market.cancelOffer(ben, market.offersBy(ben)[0].id) == Trade::Done);
+
+        // Part of Ann's offer is bought, at her price of 2 grain per wood.
+        CHECK(market.postOffer(ben, "grain", 7, "wood", 3, &got) == Trade::Done);
+        CHECK(got.total.paid == 6 && got.total.received == 3);
+        CHECK(got.sellers == std::set<std::int64_t>{ann});
+        CHECK(held(ben, "wood") == "3" && held(ann, "grain") == "6");
+        CHECK(market.offersBy(ann)[0].give == 7 && market.offersBy(ann)[0].want == 14);
+        // The grain that could not buy a whole wood waits, at Ben's price.
+        CHECK(market.offersBy(ben)[0].give == 1 && market.offersBy(ben)[0].want == 1);
+        CHECK(held(ben, "grain") == "93");
+
+        // The cheapest offer is used first, and a better price goes to the buyer.
+        CHECK(market.postOffer(cat, "grain", 30, "wood", 40) == Trade::Done);  // no match
+        CHECK(market.postOffer(cat, "grain", 30, "wood", 10, &got) == Trade::Done);
+        CHECK(got.total.paid == 14 && got.total.received == 7);
+        CHECK(market.offersBy(ann).empty());
+        CHECK(held(cat, "wood") == "7" && held(ann, "grain") == "20");
+
+        // Nobody trades with themselves.
+        CHECK(market.postOffer(ann, "wood", 5, "grain", 1, &got) == Trade::Done);
+        const auto before = market.offersBy(ann).size();
+        CHECK(market.postOffer(ann, "grain", 5, "wood", 1, &got) == Trade::Done);
+        CHECK(market.offersBy(ann).size() == before + 1);
+
+        // Nothing is created or lost: 100 of each was made per factory.
+        for (const char *good : {"wood", "grain"}) {
+            mpz_class total = 0;
+            for (const auto id : {ann, ben, cat}) {
+                total += mpz_class(held(id, good));
+                for (const Offer &offer : market.offersBy(id))
+                    if (offer.giveGood == good) total += offer.give;
+            }
+            CHECK(total == (std::string(good) == "wood" ? 100 : 200));
+        }
+    }
+
     // A database from before factories, with a single good per player, still opens.
     const char *path = "/tmp/bartermoe-test-old.db";
     std::remove(path);

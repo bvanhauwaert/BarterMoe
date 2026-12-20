@@ -23,17 +23,20 @@ h2 {
   border-radius: 0.5rem;
 }
 
-#build summary {
+#build summary,
+#barter summary {
   padding: 0.5rem 0;
   list-style: none;
   text-decoration: underline;
 }
 
-#build summary::-webkit-details-marker {
+#build summary::-webkit-details-marker,
+#barter summary::-webkit-details-marker {
   display: none;
 }
 
-#build form {
+#build form,
+#barter form {
   max-width: none;
   margin-top: 0.75rem;
 }
@@ -43,7 +46,9 @@ select {
   font: inherit;
 }
 
-#build-error:empty {
+#build-error:empty,
+#barter-notice:empty,
+#barter-error:empty {
   display: none;
 }
 
@@ -78,6 +83,50 @@ summary {
 #inventory strong {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+/* The two goods side by side. */
+.goods {
+  margin-top: 0.75rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.offers button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  padding: 0 1rem;
+}
+
+#own-offer {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.offers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offers li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid #ddd;
+  overflow-wrap: anywhere;
+}
+
+#barter {
+  margin-top: 0.75rem;
 }
 
 /* "hidden" must win over the display rules below. */

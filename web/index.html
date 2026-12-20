@@ -26,6 +26,33 @@
       <ul id="inventory"></ul>
       <p id="no-goods">Your inventory is empty.</p>
     </details>
+    <details id="barter" class="card">
+      <summary>Barter</summary>
+      <div class="goods">
+        <label>Sell <select name="giveGood" form="offer-form"></select></label>
+        <label>Buy <select name="wantGood" form="offer-form"></select></label>
+      </div>
+      <p id="barter-error" role="alert"></p>
+      <p id="barter-notice" role="status"></p>
+      <h3>Current offers</h3>
+      <ul id="accept-offers" class="offers"></ul>
+      <button id="own-offer" type="button" aria-controls="offer-form" aria-expanded="false">
+        Make your own offer
+      </button>
+      <form id="offer-form" hidden>
+        <label><span id="give-label">Amount to sell</span>
+          <input name="give" inputmode="numeric" pattern="[0-9]+" maxlength="1000" required
+                 autocomplete="off">
+        </label>
+        <label><span id="want-label">Amount wanted</span>
+          <input name="want" inputmode="numeric" pattern="[0-9]+" maxlength="1000" required
+                 autocomplete="off">
+        </label>
+        <button>Post offer</button>
+      </form>
+      <h3>Your offers</h3>
+      <ul id="my-offers" class="offers"></ul>
+    </details>
     <h2>Factories</h2>
     <ul id="factories"></ul>
     <p id="no-factories" hidden>You have no factories yet.</p>

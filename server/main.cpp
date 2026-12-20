@@ -26,7 +26,8 @@ using Response = uWS::HttpResponse<false>;
 constexpr int kDefaultPort = 3000;
 // Browsers keep a cookie for at most 400 days; each visit starts that over.
 constexpr long kCookieSeconds = 400L * 24 * 60 * 60;
-constexpr std::size_t kMaxBody = 1024;
+// Room for an offer with two amounts of kMaxDigits each.
+constexpr std::size_t kMaxBody = 4096;
 
 struct Asset {
     std::string type;
@@ -56,6 +57,7 @@ bool loadAssets(std::map<std::string, Asset, std::less<>> &assets) {
     } files[] = {
         {"/", "web/index.html", "text/html; charset=utf-8"},
         {"/main.js", "web/main.js", "text/javascript; charset=utf-8"},
+        {"/market.js", "web/market.js", "text/javascript; charset=utf-8"},
         {"/style.css", "web/style.css", "text/css; charset=utf-8"},
     };
 
@@ -152,13 +154,23 @@ std::string stateMessage(const User &user) {
     return json{{"type", "state"}, {"user", describe(user)}}.dump();
 }
 
-// The first message on a socket also says what can be built.
+// The first message on a socket also says what can be built and traded.
 std::string helloMessage(const User &user) {
     json types = json::array();
     for (const FactoryType &type : kFactoryTypes)
         types.push_back({{"kind", type.kind}, {"name", type.name}, {"produces", type.produces}});
-    return json{{"type", "state"}, {"user", describe(user)}, {"factoryTypes", std::move(types)}}
+    return json{{"type", "state"},
+                {"user", describe(user)},
+                {"factoryTypes", std::move(types)},
+                {"goods", kGoods}}
         .dump();
+}
+
+// Sends a player's new state to all their tabs.
+void push(Server &server, const User &user) {
+    if (const auto it = server.online.find(user.id); it != server.online.end()) {
+        for (Socket *ws : it->second) ws->send(stateMessage(user), uWS::OpCode::TEXT);
+    }
 }
 
 // Runs on the server thread. Advances every player, away or not, then tells
@@ -216,11 +228,112 @@ void buildFactory(Server &server, Response *res, const std::string &token,
     server.db.addFactory(user->id, input["kind"].get<std::string>());
     const auto updated = server.db.findById(user->id);
 
-    // Show it at once, also in the player's other tabs.
-    if (const auto it = server.online.find(user->id); it != server.online.end()) {
-        for (Socket *ws : it->second) ws->send(stateMessage(*updated), uWS::OpCode::TEXT);
-    }
+    push(server, *updated);  // at once, also to the player's other tabs
     reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
+json describe(const Offer &offer, std::int64_t viewerId) {
+    return {{"id", offer.id},
+            {"seller", offer.seller},
+            {"mine", offer.userId == viewerId},
+            {"giveGood", offer.giveGood},
+            {"give", offer.give.get_str()},
+            {"wantGood", offer.wantGood},
+            {"want", offer.want.get_str()}};
+}
+
+// What someone who wants to sell one good for another should know:
+//   accept   offers they could take, best price first
+//   mine     their own open offers, of any goods
+json market(Server &server, std::int64_t userId, std::string_view sell, std::string_view buy) {
+    constexpr std::size_t kShown = 20;
+    json accept = json::array(), mine = json::array();
+    if (isGood(sell) && isGood(buy) && sell != buy) {
+        for (const Offer &offer : server.db.offersFor(buy, sell)) {
+            if (offer.userId != userId && accept.size() < kShown)
+                accept.push_back(describe(offer, userId));
+        }
+    }
+    for (const Offer &offer : server.db.offersBy(userId)) mine.push_back(describe(offer, userId));
+    return {{"accept", std::move(accept)},
+            {"mine", std::move(mine)}};
+}
+
+// The reply to a trade: the new state on success, otherwise why not.
+void replyTrade(Server &server, Response *res, std::int64_t userId, Trade result,
+                const Matched &matched = {}) {
+    // Those whose offers were used see it at once.
+    for (const std::int64_t sellerId : matched.sellers) {
+        if (const auto seller = server.db.findById(sellerId)) push(server, *seller);
+    }
+    switch (result) {
+        case Trade::NotEnough:
+            return replyError(res, "409 Conflict", "You don't have that much.");
+        case Trade::TooManyOffers:
+            return replyError(res, "409 Conflict", "Cancel an offer before posting another.");
+        case Trade::NoSuchOffer:
+            return replyError(res, "404 Not Found", "That offer is gone.");
+        case Trade::OwnOffer:
+            return replyError(res, "409 Conflict", "That is your own offer.");
+        case Trade::Done:
+            break;
+    }
+    const auto user = server.db.findById(userId);
+    push(server, *user);
+    json body = {{"user", describe(*user)}};
+    if (matched.total.paid > 0)
+        body["traded"] = {{"paid", matched.total.paid.get_str()},
+                          {"received", matched.total.received.get_str()}};
+    return reply(res, "200 OK", body);
+}
+
+std::string stringField(const json &input, const char *name) {
+    if (!input.is_object() || !input.contains(name) || !input[name].is_string()) return {};
+    return input[name].get<std::string>();
+}
+
+void postOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    const json input = json::parse(body, nullptr, false);
+    const std::string giveGood = stringField(input, "giveGood");
+    const std::string wantGood = stringField(input, "wantGood");
+    const auto give = parseAmount(stringField(input, "give"));
+    const auto want = parseAmount(stringField(input, "want"));
+    if (!isGood(giveGood) || !isGood(wantGood) || giveGood == wantGood)
+        return replyError(res, "400 Bad Request", "Choose two different goods.");
+    if (!give || !want)
+        return replyError(res, "400 Bad Request", "Amounts are whole numbers above zero.");
+
+    Matched matched;
+    const Trade result =
+        server.db.postOffer(user->id, giveGood, *give, wantGood, *want, &matched);
+    replyTrade(server, res, user->id, result, matched);
+}
+
+// The offer id in a request, or 0, which no offer has.
+std::int64_t offerId(const std::string &body) {
+    const json input = json::parse(body, nullptr, false);
+    if (!input.is_object() || !input.contains("id") || !input["id"].is_number_integer()) return 0;
+    return input["id"].get<std::int64_t>();
+}
+
+void cancelOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+    replyTrade(server, res, user->id, server.db.cancelOffer(user->id, offerId(body)));
+}
+
+void acceptOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    std::int64_t sellerId = 0;
+    const Trade result = server.db.acceptOffer(user->id, offerId(body), sellerId);
+    Matched matched;
+    if (result == Trade::Done) matched.sellers.insert(sellerId);
+    replyTrade(server, res, user->id, result, matched);
 }
 
 // Handles a POST with a small JSON body, calling "handle" once it has arrived.
@@ -273,6 +386,22 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                      reply(res, "200 OK", {{"user", describe(*user)}}, tokenCookie(server, token));
                  });
              })
+        .get("/api/market",
+             [&server](auto *res, auto *req) {
+                 guarded(res, [&] {
+                     const auto user =
+                         findPlayer(server, cookieValue(req->getHeader("cookie"), "token"));
+                     if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+                     reply(res, "200 OK",
+                           market(server, user->id, req->getQuery("sell"), req->getQuery("buy")));
+                 });
+             })
+        .post("/api/offers",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, postOffer); })
+        .post("/api/offers/accept",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, acceptOffer); })
+        .post("/api/offers/cancel",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, cancelOffer); })
         .post("/api/register",
               [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
         .post("/api/factories",

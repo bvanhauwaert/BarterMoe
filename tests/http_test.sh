@@ -57,7 +57,7 @@ expect 415 "form post" -d 'username=tester' "$base/api/register"
 expect 400 "bad JSON" -H "$json" -d '{' "$base/api/register"
 expect 400 "wrong type" -H "$json" -d '{"username":1}' "$base/api/register"
 expect 400 "bad name" -H "$json" -d '{"username":"a b"}' "$base/api/register"
-expect 413 "huge body" -H "$json" -d "$(printf '%02000d' 0)" "$base/api/register"
+expect 413 "huge body" -H "$json" -d "$(printf '%05000d' 0)" "$base/api/register"
 
 expect 200 "register" -c "$jar" -H "$json" -d "$name" "$base/api/register"
 body_has '"amount":"0","good":"wood"'
@@ -102,6 +102,37 @@ body_has '"amount":"[1-9][0-9]*","good":"grain"'
 expect 200 "production" -b "$jar" "$base/api/me"
 body_has '"amount":"[1-9][0-9]*","good":"wood"'
 body_has '"amount":"0","good":"grain"'
+# Barter: the forester sells wood, the farmer pays in grain.
+expect 200 "market script" "$base/market.js"
+trade() {
+    want=$1 what=$2 path=$3 data=$4
+    shift 4
+    expect "$want" "$what" -H "$json" -d "$data" "$@" "$base/api/$path"
+}
+offer='{"giveGood":"wood","give":"2","wantGood":"grain","want":"1"}'
+expect 401 "market without account" "$base/api/market?sell=wood&buy=grain"
+trade 401 "offer without account" offers "$offer"
+trade 400 "offer of nothing" offers '{"giveGood":"wood","give":"0","wantGood":"grain","want":"1"}' -b "$jar"
+trade 400 "offer for the same good" offers '{"giveGood":"wood","give":"1","wantGood":"wood","want":"1"}' -b "$jar"
+trade 409 "offer of too much" offers '{"giveGood":"wood","give":"999999","wantGood":"grain","want":"1"}' -b "$jar"
+trade 200 "post offer" offers "$offer" -b "$jar"
+expect 200 "market for the buyer" -b "$tmp/away" "$base/api/market?sell=grain&buy=wood"
+body_has '"accept":\[{"give":"2","giveGood":"wood","id":1,"mine":false,"seller":"tester"'
+trade 409 "accept own offer" offers/accept '{"id":1}' -b "$jar"
+trade 404 "cancel another's offer" offers/cancel '{"id":1}' -b "$tmp/away"
+trade 200 "accept offer" offers/accept '{"id":1}' -b "$tmp/away"
+trade 404 "accept it twice" offers/accept '{"id":1}' -b "$tmp/away"
+expect 200 "seller was paid" -b "$jar" "$base/api/me"
+body_has '"amount":"1","good":"grain"'
+trade 200 "post another" offers "$offer" -b "$jar"
+trade 200 "cancel it" offers/cancel '{"id":2}' -b "$jar"
+# A matching offer trades by itself: the farmer takes the forester's 2 for 1.
+trade 200 "post to be matched" offers "$offer" -b "$jar"
+trade 200 "matching offer" offers '{"giveGood":"grain","give":"1","wantGood":"wood","want":"2"}' -b "$tmp/away"
+body_has '"traded":{"paid":"1","received":"2"}'
+expect 200 "nothing left on the market" -b "$jar" "$base/api/market?sell=wood&buy=grain"
+body_has '"mine":\[\]'
+
 expect 200 "second registration keeps the account" -b "$jar" -H "$json" \
     -d '{"username":"other"}' "$base/api/register"
 body_has '"name":"tester"'

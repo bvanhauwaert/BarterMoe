@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,25 @@ struct User {
     std::map<std::string, std::string> inventory;
 };
 
+// An open offer: the seller has set "give" aside and asks "want" for it.
+struct Offer {
+    std::int64_t id = 0;
+    std::int64_t userId = 0;
+    std::string seller;
+    std::string giveGood;
+    mpz_class give;
+    std::string wantGood;
+    mpz_class want;
+};
+
+enum class Trade { Done, NotEnough, TooManyOffers, NoSuchOffer, OwnOffer };
+
+// What posting an offer traded right away.
+struct Matched {
+    Fill total;                      // paid and received by the player posting
+    std::set<std::int64_t> sellers;  // whose resting offers were used
+};
+
 // All access to the database. Use from one thread only.
 // Methods throw std::runtime_error if SQLite fails.
 class Database {
@@ -38,12 +58,30 @@ public:
     std::optional<User> findById(std::int64_t userId);
     void addFactory(std::int64_t userId, std::string_view kind);
 
+    // Barter. Each of these happens completely or not at all.
+
+    // First trades with any matching offers. What is left is posted, its goods
+    // taken out of the inventory until it is taken or cancelled.
+    Trade postOffer(std::int64_t userId, std::string_view giveGood, const mpz_class &give,
+                    std::string_view wantGood, const mpz_class &want, Matched *matched = nullptr);
+    // Returns the goods. Only for the player's own offers.
+    Trade cancelOffer(std::int64_t userId, std::int64_t offerId);
+    // Pays the seller and hands over the goods. "sellerId" is set if it happens.
+    Trade acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId);
+
+    // Offers that give one good for another, best price first.
+    std::vector<Offer> offersFor(std::string_view giveGood, std::string_view wantGood);
+    std::vector<Offer> offersBy(std::int64_t userId);
+
     // Lets "change" alter every player's inventory, and saves what it altered.
     // All of it is saved, or none of it.
     void update(const std::function<void(World &)> &change);
 
 private:
     void exec(const char *sql);
+    mpz_class amountOf(std::int64_t userId, std::string_view good);
+    void setAmount(std::int64_t userId, std::string_view good, const mpz_class &amount);
+    std::optional<Offer> findOffer(std::int64_t offerId);
     bool nameTaken(std::string_view name);
 
     sqlite3 *db_ = nullptr;

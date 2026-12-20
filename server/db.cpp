@@ -2,6 +2,7 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace {
@@ -114,6 +115,17 @@ Database::Database(const std::string &path) {
             kind    TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS factories_by_user ON factories(user_id);
+        -- AUTOINCREMENT: an id is never reused, so a stale "accept" cannot hit
+        -- a different offer.
+        CREATE TABLE IF NOT EXISTS offers (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            give_good   TEXT NOT NULL,
+            give_amount TEXT NOT NULL,
+            want_good   TEXT NOT NULL,
+            want_amount TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS offers_by_goods ON offers(give_good, want_good);
     )sql");
 
     // Older databases gave each player a single good. Factories replaced that.
@@ -197,4 +209,149 @@ void Database::update(const std::function<void(World &)> &change) {
     }
 
     transaction.commit();
+}
+
+namespace {
+
+constexpr const char *kSelectOffers =
+    "SELECT o.id, o.user_id, u.name, o.give_good, o.give_amount, o.want_good, o.want_amount "
+    "FROM offers o JOIN users u ON u.id = o.user_id ";
+
+Offer readOffer(Statement &row) {
+    return {row.number(0), row.number(1), row.text(2),
+            row.text(3),   mpz_class(row.text(4), 10),
+            row.text(5),   mpz_class(row.text(6), 10)};
+}
+
+}  // namespace
+
+mpz_class Database::amountOf(std::int64_t userId, std::string_view good) {
+    Statement query(db_, "SELECT amount FROM inventory WHERE user_id = ? AND good = ?");
+    if (!query.bind(userId).bind(good).step()) return 0;
+    return mpz_class(query.text(0), 10);
+}
+
+void Database::setAmount(std::int64_t userId, std::string_view good, const mpz_class &amount) {
+    Statement save(db_,
+                   "INSERT INTO inventory (user_id, good, amount) VALUES (?, ?, ?) "
+                   "ON CONFLICT (user_id, good) DO UPDATE SET amount = excluded.amount");
+    save.bind(userId).bind(good).bind(amount.get_str()).step();
+}
+
+std::optional<Offer> Database::findOffer(std::int64_t offerId) {
+    const std::string sql = std::string(kSelectOffers) + "WHERE o.id = ?";
+    Statement query(db_, sql.c_str());
+    if (!query.bind(offerId).step()) return std::nullopt;
+    return readOffer(query);
+}
+
+Trade Database::postOffer(std::int64_t userId, std::string_view giveGood, const mpz_class &give,
+                          std::string_view wantGood, const mpz_class &want, Matched *matched) {
+    Transaction transaction(db_);
+
+    Statement open(db_, "SELECT COUNT(*) FROM offers WHERE user_id = ?");
+    open.bind(userId).step();
+    if (open.number(0) >= kMaxOpenOffers) return Trade::TooManyOffers;
+
+    const mpz_class held = amountOf(userId, giveGood);
+    if (held < give) return Trade::NotEnough;
+    setAmount(userId, giveGood, held - give);
+
+    Matched done;
+    mpz_class left = give;
+    // Best price first, so the first that does not match ends the search.
+    for (const Offer &resting : offersFor(wantGood, giveGood)) {
+        if (left == 0 || !pricesMatch(resting.give, resting.want, give, want)) break;
+        if (resting.userId == userId) continue;
+        const Fill fill = fillFrom(resting.give, resting.want, left);
+        if (fill.paid == 0) continue;  // cannot be split that small
+
+        setAmount(userId, wantGood, amountOf(userId, wantGood) + fill.received);
+        setAmount(resting.userId, giveGood, amountOf(resting.userId, giveGood) + fill.paid);
+        if (fill.received == resting.give) {
+            Statement(db_, "DELETE FROM offers WHERE id = ?").bind(resting.id).step();
+        } else {
+            const mpz_class give_ = resting.give - fill.received;
+            const mpz_class want_ = resting.want - fill.paid;
+            Statement update(db_,
+                             "UPDATE offers SET give_amount = ?, want_amount = ? WHERE id = ?");
+            update.bind(give_.get_str()).bind(want_.get_str()).bind(resting.id).step();
+        }
+        left -= fill.paid;
+        done.total.paid += fill.paid;
+        done.total.received += fill.received;
+        done.sellers.insert(resting.userId);
+    }
+
+    if (left > 0) {
+        // The rest asks the same price, rounded in the poster's favour.
+        mpz_class wanted = left * want;
+        mpz_cdiv_q(wanted.get_mpz_t(), wanted.get_mpz_t(), give.get_mpz_t());
+        Statement insert(
+            db_,
+            "INSERT INTO offers (user_id, give_good, give_amount, want_good, want_amount) "
+            "VALUES (?, ?, ?, ?, ?)");
+        insert.bind(userId).bind(giveGood).bind(left.get_str());
+        insert.bind(wantGood).bind(wanted.get_str()).step();
+    }
+
+    transaction.commit();
+    if (matched) *matched = std::move(done);
+    return Trade::Done;
+}
+
+Trade Database::cancelOffer(std::int64_t userId, std::int64_t offerId) {
+    Transaction transaction(db_);
+    const auto offer = findOffer(offerId);
+    // Someone else's offer is reported as missing.
+    if (!offer || offer->userId != userId) return Trade::NoSuchOffer;
+
+    setAmount(userId, offer->giveGood, amountOf(userId, offer->giveGood) + offer->give);
+    Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
+    transaction.commit();
+    return Trade::Done;
+}
+
+Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId) {
+    Transaction transaction(db_);
+    const auto offer = findOffer(offerId);
+    if (!offer) return Trade::NoSuchOffer;
+    if (offer->userId == userId) return Trade::OwnOffer;
+
+    const mpz_class paying = amountOf(userId, offer->wantGood);
+    if (paying < offer->want) return Trade::NotEnough;
+
+    setAmount(userId, offer->wantGood, paying - offer->want);
+    setAmount(userId, offer->giveGood, amountOf(userId, offer->giveGood) + offer->give);
+    setAmount(offer->userId, offer->wantGood,
+              amountOf(offer->userId, offer->wantGood) + offer->want);
+    Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
+
+    transaction.commit();
+    sellerId = offer->userId;
+    return Trade::Done;
+}
+
+std::vector<Offer> Database::offersFor(std::string_view giveGood, std::string_view wantGood) {
+    const std::string sql =
+        std::string(kSelectOffers) + "WHERE o.give_good = ? AND o.want_good = ? ORDER BY o.id";
+    Statement query(db_, sql.c_str());
+    query.bind(giveGood).bind(wantGood);
+    std::vector<Offer> offers;
+    while (query.step()) offers.push_back(readOffer(query));
+
+    // SQLite cannot compare big integers. Equal prices stay oldest first.
+    std::stable_sort(offers.begin(), offers.end(), [](const Offer &a, const Offer &b) {
+        return betterPrice(a.give, a.want, b.give, b.want);
+    });
+    return offers;
+}
+
+std::vector<Offer> Database::offersBy(std::int64_t userId) {
+    const std::string sql = std::string(kSelectOffers) + "WHERE o.user_id = ? ORDER BY o.id";
+    Statement query(db_, sql.c_str());
+    query.bind(userId);
+    std::vector<Offer> offers;
+    while (query.step()) offers.push_back(readOffer(query));
+    return offers;
 }

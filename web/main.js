@@ -1,3 +1,5 @@
+import { refreshMarket, setGoods, setupMarket } from './market.js';
+
 const $ = (selector) => document.querySelector(selector);
 const status = $('#status');
 const form = $('#register');
@@ -47,6 +49,8 @@ function render(user) {
   }));
 }
 
+setupMarket({ api, formatAmount, render });
+
 function showGame(user) {
   form.hidden = true;
   game.hidden = false;
@@ -65,6 +69,8 @@ function connect() {
 
     status.textContent = 'Connected';
     render(message.user);
+    if (message.goods) setGoods(message.goods);
+    refreshMarket();
     // Only the first message lists these. Filling the box once keeps the choice.
     if (message.factoryTypes) {
       buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(
