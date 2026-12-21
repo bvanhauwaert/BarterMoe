@@ -5,6 +5,7 @@ players.
 
 - `server/` C++20 game server (uWebSockets)
 - `web/` plain HTML and JavaScript, no build step
+- `deploy/` nginx and systemd files for a server
 
 ## Build (Linux or WSL)
 
@@ -68,8 +69,40 @@ Environment variables:
 | `BARTERMOE_BACKUP_DIR` | `backups` next to the database | Where backups go |
 | `BARTERMOE_BACKUP_TICKS` | `5000` | Ticks between backups, `0` for none |
 
-Before going public: put a reverse proxy with HTTPS in front, and rate-limit
-`/api/register` there.
+Before going public, follow "Deploying" below: HTTPS and rate limits come from
+nginx.
+
+## Deploying
+
+For a Debian server. Build as above, then:
+
+```sh
+sudo apt install nginx certbot python3-certbot-nginx
+
+# The program and the page. It must be started from the folder that has web/.
+sudo mkdir -p /opt/bartermoe
+sudo cp build/bartermoe /opt/bartermoe/
+sudo cp -r web /opt/bartermoe/
+
+# The service. The database and backups go in /var/lib/bartermoe.
+sudo cp deploy/bartermoe.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now bartermoe
+
+# nginx: edit the domain in the copy first.
+sudo cp deploy/nginx.conf /etc/nginx/conf.d/bartermoe.conf
+sudo nano /etc/nginx/conf.d/bartermoe.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d example.com
+```
+
+Point the domain's DNS at the server before running `certbot`. To update, copy
+the new `build/bartermoe` and `web/` over and run
+`sudo systemctl restart bartermoe`. Nothing is produced while it restarts.
+
+`journalctl -u bartermoe` shows the server's messages. Backups are in
+`/var/lib/bartermoe/backups`: copy them off the machine now and then.
+`deploy/nginx.conf` limits registrations and connections per address.
 
 ## Backups
 

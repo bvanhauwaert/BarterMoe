@@ -1,0 +1,43 @@
+# The game server as a service. Install as /etc/systemd/system/bartermoe.service
+# (see "Deploying" in the README).
+
+[Unit]
+Description=BarterMoe game server
+After=network.target
+
+[Service]
+# Started from here, where it finds web/.
+WorkingDirectory=/opt/bartermoe
+ExecStart=/opt/bartermoe/bartermoe
+
+# The database and its backups live in /var/lib/bartermoe, which systemd
+# creates and gives to the service's own temporary user.
+DynamicUser=yes
+StateDirectory=bartermoe
+Environment=BARTERMOE_DB=/var/lib/bartermoe/bartermoe.db
+Environment=BARTERMOE_PORT=3000
+# Players only ever come in over HTTPS, through nginx.
+Environment=BARTERMOE_SECURE_COOKIE=1
+
+# Nothing is produced while the server is down, so bring it back at once.
+Restart=always
+RestartSec=2
+
+# Locked down: it needs the network on loopback and its own folder, nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+UMask=0077
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
