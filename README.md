@@ -102,7 +102,9 @@ the new `build/bartermoe` and `web/` over and run
 
 `journalctl -u bartermoe` shows the server's messages. Backups are in
 `/var/lib/bartermoe/backups`: copy them off the machine now and then.
-`deploy/nginx.conf` limits registrations and connections per address.
+`deploy/nginx.conf` limits registrations and connections per address. Certbot
+edits the copy in `/etc/nginx/conf.d`, so after the first time, change that copy
+by hand and do not copy the file over it again.
 
 ## Backups
 
