@@ -1,5 +1,35 @@
 :root {
+  color-scheme: light;
   --opener: #0b3d91;
+  --edge: #ccc;
+  --line: #ddd;
+}
+
+/* theme.js sets this. The browser darkens the page and the form controls; only
+   our own colours need saying. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --opener: #8ab4f8;
+  --edge: #555;
+  --line: #444;
+}
+
+/* The browser's own dark buttons are too light a grey for the blue text. */
+:root[data-theme="dark"] button {
+  background: #2c2c2e;
+  color: CanvasText;
+  border: 1px solid var(--edge);
+  border-radius: 0.25rem;
+}
+
+:root[data-theme="dark"] button:disabled {
+  color: #777;
+}
+
+#theme {
+  float: right;
+  margin-left: 0.75rem;
+  font: inherit;
 }
 
 body {
@@ -23,7 +53,7 @@ h2 {
 .card,
 #factories li {
   padding: 0.75rem;
-  border: 1px solid #ccc;
+  border: 1px solid var(--edge);
   border-radius: 0.5rem;
 }
 
@@ -127,7 +157,7 @@ details[open] > summary::before,
   justify-content: space-between;
   gap: 1rem;
   padding: 0.4rem 0;
-  border-bottom: 1px solid #ddd;
+  border-bottom: 1px solid var(--line);
 }
 
 /* Very large amounts wrap instead of widening the page. */
@@ -172,7 +202,7 @@ h3 {
   align-items: center;
   gap: 0.75rem;
   padding: 0.4rem 0;
-  border-bottom: 1px solid #ddd;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 

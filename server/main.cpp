@@ -73,6 +73,7 @@ bool loadAssets(std::map<std::string, Asset, std::less<>> &assets) {
         {"/main.js", "web/main.js", "text/javascript; charset=utf-8"},
         {"/market.js", "web/market.js", "text/javascript; charset=utf-8"},
         {"/auction.js", "web/auction.js", "text/javascript; charset=utf-8"},
+        {"/theme.js", "web/theme.js", "text/javascript; charset=utf-8"},
         {"/style.css", "web/style.css", "text/css; charset=utf-8"},
     };
 
