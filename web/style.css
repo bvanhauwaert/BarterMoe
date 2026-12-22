@@ -75,6 +75,8 @@ h2 {
 select {
   min-height: 2.75rem;
   font: inherit;
+  width: 100%;
+  min-width: 0;
 }
 
 #bid-error:empty,
@@ -219,6 +221,9 @@ h3 {
 
 form {
   display: grid;
+  /* Without this the column is as wide as the longest choice in a list, which
+     on a phone can be wider than the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   max-width: 16rem;
 }
