@@ -427,8 +427,7 @@ Upgrade Database::upgradeFactory(std::int64_t userId, std::int64_t factoryId) {
     const int level = static_cast<int>(query.number(1));
 
     const mpz_class cost = upgradeCost(*type, level);
-    for (const char *good : type->upgradeGoods) {
-        if (!good) break;
+    for (const std::string_view good : upgradeGoodsAt(*type, level)) {
         const mpz_class held = amountOf(userId, good);
         if (held < cost) return Upgrade::NotEnough;  // undoes what was taken
         setAmount(userId, good, held - cost);

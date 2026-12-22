@@ -122,8 +122,8 @@ json describe(const User &user) {
         const mpz_class cost = upgradeCost(*type, factory.level);
         json needed = json::array();
         bool canUpgrade = true;
-        for (const char *good : type->upgradeGoods) {
-            if (!good) break;
+        for (const std::string_view name : upgradeGoodsAt(*type, factory.level)) {
+            const std::string good(name);
             needed.push_back({{"good", good}, {"amount", cost.get_str()}});
             const auto it = user.inventory.find(good);
             if (it == user.inventory.end() || mpz_class(it->second, 10) < cost) canUpgrade = false;

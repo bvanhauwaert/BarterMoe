@@ -29,21 +29,27 @@ there is not enough grain. A bakery comes with no grain: buy some, or farm it fi
 Closing a factory frees its land and returns nothing else.
 
 A sawmill works like the bakery, turning two wood into one plank, and a smelter
-makes one steel out of two ore and three wood.
+makes one steel out of two ore and three wood. A kiln makes one brick out of two
+clay and one wood, and a workshop one set of tools out of one steel and two
+planks.
 
 Upgrading consumes goods, the same amount of each: 100 at first, times the
-factory's hardness for every level after that. Gold is never needed.
+factory's hardness for every level after that. Gold is never needed. From level 4
+on, an upgrade also takes tools or bricks, as much of it as of the others.
 
-| Factory | Upgrade takes | Hardness |
-| --- | --- | --- |
-| Forestry | grain, stone | 2 |
-| Farm | wood, stone | 2 |
-| Quarry | wood, grain | 2 |
-| Bakery | planks, stone | 2 |
-| Sawmill | stone, bread | 2 |
-| Gold mine | planks, stone | 50 |
-| Ore mine | planks, stone, steel | 3 |
-| Smelter | planks, stone | 4 |
+| Factory | Upgrade takes | From level 4 also | Hardness |
+| --- | --- | --- | --- |
+| Forestry | grain, stone | tools | 2 |
+| Farm | wood, stone | tools | 2 |
+| Quarry | wood, grain | tools | 2 |
+| Bakery | planks, stone | bricks | 2 |
+| Sawmill | stone, bread | bricks | 2 |
+| Gold mine | planks, stone | tools | 50 |
+| Ore mine | planks, stone, steel | tools | 3 |
+| Smelter | planks, stone | bricks | 4 |
+| Clay pit | wood, grain | tools | 2 |
+| Kiln | stone, planks | tools | 3 |
+| Workshop | planks, steel | bricks | 5 |
 
 ## Artificial players
 
@@ -51,7 +57,7 @@ With the server running, in another terminal:
 
 ```sh
 make bot                 # builds a random factory
-make bot KIND=goldmine   # or forestry, farm, quarry, oremine
+make bot KIND=goldmine   # or forestry, farm, quarry, oremine, claypit
 ```
 
 It offers some of what it holds, produced or bought, every few seconds until you press
@@ -62,7 +68,7 @@ Ctrl+C. Run several at once for a livelier market.
 Environment variables:
 
 | Name | Default | Meaning |
-| --- | --- | --- |
+| --- | --- | --- | --- |
 | `BARTERMOE_DB` | `data/bartermoe.db` | SQLite database file |
 | `BARTERMOE_PORT` | `3000` | Port on 127.0.0.1 |
 | `BARTERMOE_SECURE_COOKIE` | off | Set to `1` when served over HTTPS |

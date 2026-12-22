@@ -19,7 +19,8 @@ inline constexpr std::int64_t kTickSeconds = 1;
 
 // Every good in the game, in the order the inventory lists them.
 inline constexpr const char *kGoods[] = {"wood", "grain", "gold",   "bread",
-                                         "stone", "planks", "ore", "steel"};
+                                         "stone", "planks", "ore", "steel",
+                                         "clay", "bricks", "tools"};
 
 struct FactoryType {
     const char *kind;  // as stored in the database
@@ -29,6 +30,8 @@ struct FactoryType {
     // What an upgrade takes, the same amount of each. Unused places are null.
     // Gold is never needed.
     const char *upgradeGoods[3];
+    // Taken as well, from kLaterGoodLevel on.
+    const char *laterGood;
     // What it turns into its product, and how many of each for one. Unused
     // places are null; a factory that needs nothing has none.
     struct Ingredient {
@@ -38,15 +41,21 @@ struct FactoryType {
 };
 
 inline constexpr FactoryType kFactoryTypes[] = {
-    {"forestry", "Forestry", "wood", 2, {"grain", "stone"}},
-    {"farm", "Farm", "grain", 2, {"wood", "stone"}},
-    {"quarry", "Quarry", "stone", 2, {"wood", "grain"}},
-    {"goldmine", "Gold mine", "gold", 50, {"planks", "stone"}},
-    {"bakery", "Bakery", "bread", 2, {"planks", "stone"}, {{"grain", 2}}},
-    {"sawmill", "Sawmill", "planks", 2, {"stone", "bread"}, {{"wood", 2}}},
-    {"oremine", "Ore mine", "ore", 3, {"planks", "stone", "steel"}},
-    {"smelter", "Smelter", "steel", 4, {"planks", "stone"}, {{"ore", 2}, {"wood", 3}}},
+    {"forestry", "Forestry", "wood", 2, {"grain", "stone"}, "tools"},
+    {"farm", "Farm", "grain", 2, {"wood", "stone"}, "tools"},
+    {"quarry", "Quarry", "stone", 2, {"wood", "grain"}, "tools"},
+    {"goldmine", "Gold mine", "gold", 50, {"planks", "stone"}, "tools"},
+    {"bakery", "Bakery", "bread", 2, {"planks", "stone"}, "bricks", {{"grain", 2}}},
+    {"sawmill", "Sawmill", "planks", 2, {"stone", "bread"}, "bricks", {{"wood", 2}}},
+    {"oremine", "Ore mine", "ore", 3, {"planks", "stone", "steel"}, "tools"},
+    {"smelter", "Smelter", "steel", 4, {"planks", "stone"}, "bricks", {{"ore", 2}, {"wood", 3}}},
+    {"claypit", "Clay pit", "clay", 2, {"wood", "grain"}, "tools"},
+    {"kiln", "Kiln", "bricks", 3, {"stone", "planks"}, "tools", {{"clay", 2}, {"wood", 1}}},
+    {"workshop", "Workshop", "tools", 5, {"planks", "steel"}, "bricks", {{"steel", 1}, {"planks", 2}}},
 };
+
+// From this level on, an upgrade also takes the factory's later good.
+inline constexpr int kLaterGoodLevel = 4;
 
 // Upgrading to level 2 takes this much of each good the factory asks for, and
 // every level after that takes "hardness" times more.
@@ -78,6 +87,16 @@ inline mpz_class upgradeCost(const FactoryType &type, int level) {
     mpz_class cost;
     mpz_ui_pow_ui(cost.get_mpz_t(), type.hardness, level - 1);
     return cost * kUpgradeBase;
+}
+
+// The goods an upgrade from this level takes.
+inline std::vector<std::string_view> upgradeGoodsAt(const FactoryType &type, int level) {
+    std::vector<std::string_view> goods;
+    for (const char *good : type.upgradeGoods) {
+        if (good) goods.push_back(good);
+    }
+    if (level >= kLaterGoodLevel) goods.push_back(type.laterGood);
+    return goods;
 }
 
 // What one factory makes in this many seconds, if it has what it needs. A part

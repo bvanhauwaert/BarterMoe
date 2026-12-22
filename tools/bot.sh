@@ -4,13 +4,13 @@
 # It plays through the
 # same web API as anyone else, so the server must already be running.
 #
-# Usage: tools/bot.sh [forestry|farm|quarry|goldmine|oremine] [name]
+# Usage: tools/bot.sh [forestry|farm|quarry|goldmine|oremine|claypit] [name]
 # Environment:
 #   BARTERMOE_PORT   the server's port (default 3000)
 #   BOT_DELAY        longest pause between offers, in seconds (default 15)
 
-kinds=(forestry farm quarry goldmine oremine)
-goods=(wood grain gold bread stone planks ore steel)
+kinds=(forestry farm quarry goldmine oremine claypit)
+goods=(wood grain gold bread stone planks ore steel clay bricks tools)
 
 kind=${1:-${kinds[RANDOM % ${#kinds[@]}]}}
 name=${2:-bot_$kind}

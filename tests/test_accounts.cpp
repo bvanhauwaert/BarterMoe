@@ -230,6 +230,7 @@ int main() {
             CHECK(isGood(type.produces) && type.upgradeGoods[0]);
             for (const char *good : type.upgradeGoods)
                 CHECK(!good || (isGood(good) && std::string(good) != "gold"));
+            CHECK(isGood(type.laterGood) && std::string(type.laterGood) != "gold");
         }
 
         // The sawmill works like the bakery, on wood.
@@ -240,6 +241,9 @@ int main() {
         CHECK(yard[1].inventory.at("planks") == 2 && yard[1].inventory.at("wood") == 1);
 
         CHECK(upgradeCost(*findFactoryType("farm"), 4) == 800);
+        CHECK(upgradeGoodsAt(*findFactoryType("farm"), 3).size() == 2);
+        CHECK(upgradeGoodsAt(*findFactoryType("farm"), 4).back() == "tools");
+        CHECK(upgradeGoodsAt(*findFactoryType("oremine"), 4).size() == 4);
     }
 
     // A bakery turns two grain into one bread.
@@ -295,6 +299,17 @@ int main() {
 
         CHECK(upgradeCost(*findFactoryType("oremine"), 3) == 900);
         CHECK(upgradeCost(*findFactoryType("smelter"), 3) == 1600);
+    }
+
+    // Clay and wood make bricks; steel and planks make tools.
+    {
+        World works;
+        works[1].factories = {{1, "kiln"}, {2, "workshop"}};
+        works[1].inventory = {{"clay", 5}, {"wood", 5}, {"steel", 5}, {"planks", 5}};
+        simulate(works, 1);
+        CHECK(works[1].inventory.at("bricks") == 2 && works[1].inventory.at("tools") == 2);
+        CHECK(works[1].inventory.at("clay") == 1 && works[1].inventory.at("wood") == 3);
+        CHECK(works[1].inventory.at("steel") == 3 && works[1].inventory.at("planks") == 1);
     }
 
     // Backups: complete copies, and only the newest are kept.
