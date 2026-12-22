@@ -57,8 +57,10 @@ struct Server {
     long auctionTicks = kAuctionTicks;  // length of a round
     // Open sockets per player. A player may have several tabs open.
     std::map<std::int64_t, std::set<Socket *>> online;
+    // Registered players. Kept here, as every state message carries it.
+    std::int64_t users = 0;
 
-    explicit Server(const std::string &dbPath) : db(dbPath) {}
+    explicit Server(const std::string &dbPath) : db(dbPath), users(db.userCount()) {}
 };
 
 // Only the files listed here are served, so a request can never reach
@@ -238,6 +240,7 @@ std::string stateMessage(const Server &server, const User &user, const Auction &
     return json{{"type", "state"},
                 {"user", describe(user)},
                 {"market", server.db.marketVersion()},
+                {"players", {{"active", server.online.size()}, {"total", server.users}}},
                 {"auction", describeAuction(auction, user)}}
         .dump();
 }
@@ -256,6 +259,7 @@ std::string helloMessage(Server &server, const User &user) {
                 {"factoryTypes", std::move(types)},
                 {"goods", kGoods},
                 {"market", server.db.marketVersion()},
+                {"players", {{"active", server.online.size()}, {"total", server.users}}},
                 {"auction", describeAuction(server.db.auction(server.auctionTicks), user)}}
         .dump();
 }
@@ -336,6 +340,7 @@ void registerPlayer(Server &server, Response *res, const std::string &token,
     const std::string fresh = newToken();
     const auto user = server.db.createUser(name, tokenKey(fresh));
     if (!user) return replyError(res, "409 Conflict", "That name is taken.");
+    ++server.users;
     reply(res, "200 OK", {{"user", describe(*user)}}, tokenCookie(server, fresh));
 }
 

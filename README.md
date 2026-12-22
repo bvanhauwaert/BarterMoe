@@ -103,10 +103,9 @@ For a Debian server. Build as above, then:
 ```sh
 sudo apt install nginx certbot python3-certbot-nginx
 
-# The program and the page. It must be started from the folder that has web/.
-sudo mkdir -p /opt/bartermoe
-sudo cp build/bartermoe /opt/bartermoe/
-sudo cp -r web /opt/bartermoe/
+# The program and the page, in /opt/bartermoe. Build first as yourself, so that
+# sudo only copies.
+sudo make install
 
 # The service. The database and backups go in /var/lib/bartermoe.
 sudo cp deploy/bartermoe.service /etc/systemd/system/
@@ -126,6 +125,9 @@ the new `build/bartermoe` and `web/` over and run
 
 `journalctl -u bartermoe` shows the server's messages. Backups are in
 `/var/lib/bartermoe/backups`: copy them off the machine now and then.
+To update a running server: `make`, `sudo make install`, then
+`sudo systemctl restart bartermoe`.
+
 `deploy/nginx.conf` limits registrations and connections per address. Certbot
 edits the copy in `/etc/nginx/conf.d`, so after the first time, change that copy
 by hand and do not copy the file over it again.

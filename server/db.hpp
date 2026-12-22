@@ -118,6 +118,9 @@ public:
     // Frees the hectare. Nothing is paid back. False if the player has none.
     bool closeWarehouse(std::int64_t userId);
 
+    // Registered players, whether or not they are around.
+    std::int64_t userCount();
+
     // Writes a consistent copy of the whole database to a new file.
     void copyTo(const std::string &path);
 

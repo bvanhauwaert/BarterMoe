@@ -637,3 +637,9 @@ bool Database::closeWarehouse(std::int64_t userId) {
     close.bind(userId).step();
     return sqlite3_changes(db_) > 0;
 }
+
+std::int64_t Database::userCount() {
+    Statement query(db_, "SELECT COUNT(*) FROM users");
+    query.step();
+    return query.number(0);
+}

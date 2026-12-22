@@ -147,6 +147,8 @@ function connect() {
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
     if (message.type !== 'state') return;
+    const { active, total } = message.players;
+    $('#players').textContent = `(${active} ${active === 1 ? 'user' : 'users'} active out of ${total})`;
 
     render(message.user);
     if (message.goods) setGoods(message.goods);

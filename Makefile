@@ -2,6 +2,7 @@
 #   make deps    fetch uWebSockets (once)
 #   make         build build/bartermoe
 #   make run     build and start on http://localhost:3000
+#   make install copy the program and web/ to /opt/bartermoe (use sudo)
 #   make test    build and run all tests
 #   make bot     artificial player; KIND=farm and NAME=x are optional
 #   make DEBUG=1 build with sanitizers, in build/debug
@@ -27,6 +28,7 @@ LDFLAGS := -pthread $(OPT)
 LDLIBS := -lsqlite3 -lsodium -lgmpxx -lgmp
 
 BIN := $(BUILD)/bartermoe
+PREFIX = /opt/bartermoe
 
 # uSockets sources only exist after "make deps".
 USOCKETS_SRC := $(wildcard $(USOCKETS)/*.c $(USOCKETS)/eventing/*.c)
@@ -34,7 +36,7 @@ GAME_OBJ := $(BUILD)/game.o $(BUILD)/db.o $(BUILD)/auth.o $(BUILD)/backup.o
 OBJ := $(BUILD)/main.o $(GAME_OBJ) $(patsubst $(USOCKETS)/%.c,$(BUILD)/usockets/%.o,$(USOCKETS_SRC))
 TEST_BIN := $(BUILD)/test_accounts
 
-.PHONY: all run bot test deps clean
+.PHONY: all install run bot test deps clean
 
 all: $(BIN)
 
@@ -73,6 +75,12 @@ bot:
 
 run: $(BIN)
 	./$(BIN)
+
+# The server reads web/ when it starts, so the two always go together.
+install: $(BIN)
+	install -d $(DESTDIR)$(PREFIX)/web
+	install -m 755 $(BIN) $(DESTDIR)$(PREFIX)/
+	install -m 644 web/* $(DESTDIR)$(PREFIX)/web/
 
 clean:
 	rm -rf build

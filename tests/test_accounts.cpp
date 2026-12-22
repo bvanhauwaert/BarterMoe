@@ -440,6 +440,7 @@ int main() {
         };
 
         set(ann, "gold", 999);
+        CHECK(depot.userCount() == 2);
         CHECK(depot.buyWarehouse(ann) == Purchase::NotEnough);
         set(ann, "gold", 5000);
         CHECK(depot.buyWarehouse(ann) == Purchase::Done);
