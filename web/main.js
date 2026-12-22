@@ -1,3 +1,4 @@
+import { renderAuction, setupAuction } from './auction.js';
 import { marketChanged, setGoods, setupMarket } from './market.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -122,6 +123,7 @@ function render(user) {
 }
 
 setupMarket({ api, formatAmount, render });
+setupAuction({ api, formatAmount, render });
 
 function showGame(user) {
   form.hidden = true;
@@ -143,6 +145,7 @@ function connect() {
     render(message.user);
     if (message.goods) setGoods(message.goods);
     marketChanged(message.market);
+    renderAuction(message.auction);
     // Only the first message lists these. Filling the box once keeps the choice.
     if (message.factoryTypes) {
       buildForm.elements.kind.replaceChildren(...message.factoryTypes.map(

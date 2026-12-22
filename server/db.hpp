@@ -44,6 +44,23 @@ struct Matched {
     std::set<std::int64_t> sellers;  // whose resting offers were used
 };
 
+// The land auction as it stands.
+struct Auction {
+    struct Entry {
+        std::int64_t userId = 0;
+        std::string name;
+        std::int64_t hectares = 0;  // owned by the bidder, which is their group
+        mpz_class amount;           // set aside until the round ends
+    };
+    std::vector<Entry> bids;
+    Bids highest;  // per group, this round
+    Bids before;   // per group, the last round in which it bid
+    long ticksLeft = 0;
+    mpz_class coffers;
+};
+
+enum class BidResult { Done, TooLow, NotEnough };
+
 // All access to the database. Use from one thread only.
 // Methods throw std::runtime_error if SQLite fails.
 class Database {
@@ -83,6 +100,16 @@ public:
     // Goes up whenever any offer changes.
     std::uint64_t marketVersion() const { return marketVersion_; }
 
+    // The land auction and the state. A bid can be raised but not withdrawn.
+    // "least" is set to the lowest bid that would have been accepted.
+    BidResult placeBid(std::int64_t userId, const mpz_class &amount, mpz_class &least);
+    Auction auction(long roundTicks);
+    // The lowest bid this player's group would accept now.
+    static mpz_class leastBid(const Auction &auction, std::int64_t hectares);
+    // Once a tick: the state pays out, and a round that is over is settled.
+    // Returns who won land.
+    std::vector<std::int64_t> advanceAuction(long roundTicks);
+
     // Writes a consistent copy of the whole database to a new file.
     void copyTo(const std::string &path);
 
@@ -98,6 +125,10 @@ private:
     std::optional<Offer> findOffer(std::int64_t offerId);
     bool nameTaken(std::string_view name);
 
+    mpz_class stateValue(const char *key);
+    void setStateValue(const char *key, const mpz_class &value);
+    Bids lastBids();
+    void settle();
     void offersChanged();
 
     sqlite3 *db_ = nullptr;

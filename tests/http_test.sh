@@ -104,6 +104,7 @@ if [ "$pushed" -lt 3 ]; then
 fi
 grep -a -q '"name":"tester"' "$tmp/body" && grep -a -q '"market":[1-9]' "$tmp/body" ||
     { echo "FAIL update lacks the name or market number"; failures=1; }
+grep -a -q '"auction":{' "$tmp/body" || { echo "FAIL update lacks the auction"; failures=1; }
 # A player with no connection is simulated too.
 expect 200 "register a second player" -c "$tmp/away" -H "$json" -d '{"username":"away"}' "$base/api/register"
 build 200 "build a farm" farm -b "$tmp/away"
@@ -152,6 +153,15 @@ build 200 "build another on the freed land" farm -b "$jar"
 expect 200 "second registration keeps the account" -b "$jar" -H "$json" \
     -d '{"username":"other"}' "$base/api/register"
 body_has '"name":"tester"'
+
+# The land auction: nobody here owns gold, so a good bid is refused for that.
+expect 200 "auction script" "$base/auction.js"
+trade 401 "bid without account" bids '{"amount":"5"}'
+trade 400 "bid of nothing" bids '{"amount":"0"}' -b "$jar"
+trade 409 "bid below the minimum" bids '{"amount":"99"}' -b "$jar"
+body_has 'at least 100'
+trade 409 "bid without gold" bids '{"amount":"500"}' -b "$jar"
+body_has 'much gold'
 
 kill -0 $pid 2>/dev/null || { echo "FAIL server died"; failures=1; }
 if [ $failures -eq 0 ]; then

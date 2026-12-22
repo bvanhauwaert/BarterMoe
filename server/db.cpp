@@ -127,6 +127,19 @@ Database::Database(const std::string &path) {
             want_amount TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS offers_by_goods ON offers(give_good, want_good);
+        CREATE TABLE IF NOT EXISTS bids (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            amount  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS last_bids (
+            hectares INTEGER PRIMARY KEY,
+            amount   TEXT NOT NULL
+        );
+        -- Single values: the coffers and the tick counters.
+        CREATE TABLE IF NOT EXISTS state (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        ) WITHOUT ROWID;
     )sql");
 
     // Older databases gave each player a single good. Factories replaced that.
@@ -422,4 +435,145 @@ void Database::copyTo(const std::string &path) {
     if (result != SQLITE_OK)
         throw std::runtime_error("cannot copy the database: " +
                                  std::string(sqlite3_errstr(result)));
+}
+
+mpz_class Database::stateValue(const char *key) {
+    Statement query(db_, "SELECT value FROM state WHERE key = ?");
+    if (!query.bind(key).step()) return 0;
+    return mpz_class(query.text(0), 10);
+}
+
+void Database::setStateValue(const char *key, const mpz_class &value) {
+    Statement save(db_,
+                   "INSERT INTO state (key, value) VALUES (?, ?) "
+                   "ON CONFLICT (key) DO UPDATE SET value = excluded.value");
+    save.bind(key).bind(value.get_str()).step();
+}
+
+Bids Database::lastBids() {
+    Bids bids;
+    Statement query(db_, "SELECT hectares, amount FROM last_bids");
+    while (query.step()) bids[query.number(0)] = mpz_class(query.text(1), 10);
+    return bids;
+}
+
+Auction Database::auction(long roundTicks) {
+    Auction auction;
+    Statement query(db_,
+                    "SELECT b.user_id, u.name, u.land, b.amount FROM bids b "
+                    "JOIN users u ON u.id = b.user_id");
+    while (query.step()) {
+        Auction::Entry entry{query.number(0), query.text(1), query.number(2) / kHectare,
+                             mpz_class(query.text(3), 10)};
+        mpz_class &highest = auction.highest[entry.hectares];
+        if (entry.amount > highest) highest = entry.amount;
+        auction.bids.push_back(std::move(entry));
+    }
+    auction.before = lastBids();
+    // The setting may have been shortened since the round began.
+    const long left = roundTicks - stateValue("round").get_si();
+    auction.ticksLeft = left > 0 ? left : 1;
+    auction.coffers = stateValue("coffers");
+    return auction;
+}
+
+mpz_class Database::leastBid(const Auction &auction, std::int64_t hectares) {
+    mpz_class least = bidFloor(auction.highest, auction.before, hectares);
+    const auto it = auction.highest.find(hectares);
+    if (it != auction.highest.end() && it->second + 1 > least) least = it->second + 1;
+    return least;
+}
+
+BidResult Database::placeBid(std::int64_t userId, const mpz_class &amount, mpz_class &least) {
+    Transaction transaction(db_);
+    Statement owner(db_, "SELECT land FROM users WHERE id = ?");
+    owner.bind(userId).step();
+
+    least = leastBid(auction(kAuctionTicks), owner.number(0) / kHectare);
+    if (amount < least) return BidResult::TooLow;
+
+    Statement old(db_, "SELECT amount FROM bids WHERE user_id = ?");
+    const mpz_class already =
+        old.bind(userId).step() ? mpz_class(old.text(0), 10) : mpz_class(0);
+    // Only what a raise adds has to be set aside.
+    const mpz_class held = amountOf(userId, "gold");
+    if (held < amount - already) return BidResult::NotEnough;
+    setAmount(userId, "gold", held - (amount - already));
+
+    Statement save(db_,
+                   "INSERT INTO bids (user_id, amount) VALUES (?, ?) "
+                   "ON CONFLICT (user_id) DO UPDATE SET amount = excluded.amount");
+    save.bind(userId).bind(amount.get_str()).step();
+    transaction.commit();
+    return BidResult::Done;
+}
+
+// Inside the transaction of advanceAuction().
+void Database::settle() {
+    const Auction round = auction(kAuctionTicks);
+    mpz_class coffers = round.coffers;
+
+    for (const Auction::Entry &bid : round.bids) {
+        // Bids in a group all differ, so only one can be the highest.
+        const bool wins =
+            bid.amount == round.highest.at(bid.hectares) &&
+            bid.amount >= bidFloor(round.highest, round.before, bid.hectares);
+        if (wins) {
+            coffers += bid.amount;
+            Statement grant(db_, "UPDATE users SET land = land + ? WHERE id = ?");
+            grant.bind(kHectare).bind(bid.userId).step();
+        } else {
+            setAmount(bid.userId, "gold", amountOf(bid.userId, "gold") + bid.amount);
+        }
+    }
+    for (const auto &[hectares, amount] : round.highest) {
+        Statement keep(db_,
+                       "INSERT INTO last_bids (hectares, amount) VALUES (?, ?) "
+                       "ON CONFLICT (hectares) DO UPDATE SET amount = excluded.amount");
+        keep.bind(hectares).bind(amount.get_str()).step();
+    }
+    Statement(db_, "DELETE FROM bids").step();
+    setStateValue("coffers", coffers);
+}
+
+std::vector<std::int64_t> Database::advanceAuction(long roundTicks) {
+    Transaction transaction(db_);
+
+    const mpz_class sincePayout = stateValue("payout") + 1;
+    if (sincePayout < kPayoutTicks) {
+        setStateValue("payout", sincePayout);
+    } else {
+        setStateValue("payout", 0);
+        std::vector<std::int64_t> players;
+        Statement query(db_, "SELECT id FROM users");
+        while (query.step()) players.push_back(query.number(0));
+
+        const mpz_class total = static_cast<unsigned long>(players.size());
+        const mpz_class coffers = stateValue("coffers");
+        if (total > 0 && coffers >= total) {
+            for (const std::int64_t id : players)
+                setAmount(id, "gold", amountOf(id, "gold") + 1);
+            setStateValue("coffers", coffers - total);
+        }
+    }
+
+    std::vector<std::int64_t> winners;
+    const mpz_class elapsed = stateValue("round") + 1;
+    if (elapsed < roundTicks) {
+        setStateValue("round", elapsed);
+    } else {
+        std::map<std::int64_t, std::int64_t> landBefore;
+        Statement query(db_,
+                        "SELECT u.id, u.land FROM users u JOIN bids b ON b.user_id = u.id");
+        while (query.step()) landBefore[query.number(0)] = query.number(1);
+        settle();
+        for (const auto &[id, land] : landBefore) {
+            Statement now(db_, "SELECT land FROM users WHERE id = ?");
+            if (now.bind(id).step() && now.number(0) > land) winners.push_back(id);
+        }
+        setStateValue("round", 0);
+    }
+
+    transaction.commit();
+    return winners;
 }

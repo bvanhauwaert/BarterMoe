@@ -68,9 +68,25 @@ Environment variables:
 | `BARTERMOE_SECURE_COOKIE` | off | Set to `1` when served over HTTPS |
 | `BARTERMOE_BACKUP_DIR` | `backups` next to the database | Where backups go |
 | `BARTERMOE_BACKUP_TICKS` | `5000` | Ticks between backups, `0` for none |
+| `BARTERMOE_AUCTION_TICKS` | `4000` | Length of a land auction round |
 
 Before going public, follow "Deploying" below: HTTPS and rate limits come from
 nginx.
+
+## Land auction
+
+Every 4000 ticks, about 67 minutes, land is auctioned for gold. Players bid
+against those who own as many hectares as they do, and the highest bid in each
+group wins one more. All bids can be seen, and outbidding someone at the last
+second is allowed. A bid can be raised but not withdrawn, and its gold is set
+aside until the round ends.
+
+A bid must be at least 100 gold, and at least what any group with less land bids
+in this round, or bid the last time it did. One that ends up lower is not
+awarded, and returned.
+
+Winning bids go to the state. Every 10 ticks it pays each player 1 gold, as long
+as it has enough to pay all of them.
 
 ## Deploying
 

@@ -23,6 +23,7 @@ h2 {
   border-radius: 0.5rem;
 }
 
+#auction summary,
 #build summary,
 #barter summary {
   padding: 0.5rem 0;
@@ -30,11 +31,13 @@ h2 {
   text-decoration: underline;
 }
 
+#auction summary::-webkit-details-marker,
 #build summary::-webkit-details-marker,
 #barter summary::-webkit-details-marker {
   display: none;
 }
 
+#auction form,
 #build form,
 #barter form {
   max-width: none;
@@ -46,6 +49,8 @@ select {
   font: inherit;
 }
 
+#bid-error:empty,
+#your-bid:empty,
 #build-error:empty,
 #barter-notice:empty,
 #barter-error:empty {
@@ -155,7 +160,8 @@ h3 {
   overflow-wrap: anywhere;
 }
 
-#barter {
+#barter,
+#auction {
   margin-top: 0.75rem;
 }
 

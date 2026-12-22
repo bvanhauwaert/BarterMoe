@@ -155,6 +155,31 @@ inline Fill fillFrom(const mpz_class &restingGive, const mpz_class &restingWant,
     return {taken * price, taken * (restingGive / lots)};
 }
 
+// Land is auctioned in rounds, for gold. Players bid only against those who own
+// as many hectares as they do, and each such group can win one hectare.
+inline constexpr long kAuctionTicks = 4000;
+// Winning bids go to the state, which pays every player 1 gold this often, as
+// long as it has enough for all of them.
+inline constexpr long kPayoutTicks = 10;
+inline constexpr std::int64_t kHectare = 10'000;
+// No hectare goes for less than this.
+inline constexpr int kMinimumBid = 100;
+
+// The highest bid of each group, by the hectares its members own.
+using Bids = std::map<std::int64_t, mpz_class>;
+
+// The least a group may win with: what any group with less land is bidding this
+// round, or bid the last time it did. So more land is never had for less.
+inline mpz_class bidFloor(const Bids &now, const Bids &before, std::int64_t hectares) {
+    mpz_class floor = kMinimumBid;
+    for (const Bids *bids : {&now, &before}) {
+        for (const auto &[group, amount] : *bids) {
+            if (group < hectares && amount > floor) floor = amount;
+        }
+    }
+    return floor;
+}
+
 // Advances every player by one tick of this many seconds.
 void simulate(World &world, std::int64_t seconds);
 

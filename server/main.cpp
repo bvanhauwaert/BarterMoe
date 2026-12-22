@@ -54,6 +54,7 @@ struct Server {
     std::filesystem::path backupDir;
     long backupTicks = kBackupTicks;  // 0 for no backups
     long ticksSinceBackup = 0;
+    long auctionTicks = kAuctionTicks;  // length of a round
     // Open sockets per player. A player may have several tabs open.
     std::map<std::int64_t, std::set<Socket *>> online;
 
@@ -69,6 +70,7 @@ bool loadAssets(std::map<std::string, Asset, std::less<>> &assets) {
         {"/", "web/index.html", "text/html; charset=utf-8"},
         {"/main.js", "web/main.js", "text/javascript; charset=utf-8"},
         {"/market.js", "web/market.js", "text/javascript; charset=utf-8"},
+        {"/auction.js", "web/auction.js", "text/javascript; charset=utf-8"},
         {"/style.css", "web/style.css", "text/css; charset=utf-8"},
     };
 
@@ -182,15 +184,50 @@ std::optional<User> findPlayer(Server &server, std::string_view token) {
     return server.db.findByToken(tokenKey(token));
 }
 
-std::string stateMessage(const Server &server, const User &user) {
+// The auction, as one player sees it.
+json describeAuction(const Auction &auction, const User &viewer) {
+    const std::int64_t mine = viewer.land / kHectare;
+    // Every group that bids now or did before, and the viewer's own.
+    Bids groups = auction.before;
+    for (const auto &[hectares, amount] : auction.highest) groups[hectares];
+    groups[mine];
+
+    json list = json::array();
+    for (const auto &[hectares, unused] : groups) {
+        json group = {{"hectares", hectares}};
+        if (const auto it = auction.before.find(hectares); it != auction.before.end())
+            group["last"] = it->second.get_str();
+        for (const Auction::Entry &bid : auction.bids) {
+            if (bid.hectares != hectares || bid.amount != auction.highest.at(hectares)) continue;
+            group["bidder"] = bid.name;
+            group["bid"] = bid.amount.get_str();
+            group["winning"] =
+                bid.amount >= bidFloor(auction.highest, auction.before, hectares);
+        }
+        list.push_back(std::move(group));
+    }
+
+    json view = {{"secondsLeft", auction.ticksLeft * kTickSeconds},
+                 {"coffers", auction.coffers.get_str()},
+                 {"hectares", mine},
+                 {"least", Database::leastBid(auction, mine).get_str()},
+                 {"groups", std::move(list)}};
+    for (const Auction::Entry &bid : auction.bids) {
+        if (bid.userId == viewer.id) view["yourBid"] = bid.amount.get_str();
+    }
+    return view;
+}
+
+std::string stateMessage(const Server &server, const User &user, const Auction &auction) {
     return json{{"type", "state"},
                 {"user", describe(user)},
-                {"market", server.db.marketVersion()}}
+                {"market", server.db.marketVersion()},
+                {"auction", describeAuction(auction, user)}}
         .dump();
 }
 
 // The first message on a socket also says what can be built and traded.
-std::string helloMessage(const Server &server, const User &user) {
+std::string helloMessage(Server &server, const User &user) {
     json types = json::array();
     for (const FactoryType &type : kFactoryTypes) {
         types.push_back({{"kind", type.kind}, {"name", type.name}, {"produces", type.produces}});
@@ -202,14 +239,16 @@ std::string helloMessage(const Server &server, const User &user) {
                 {"user", describe(user)},
                 {"factoryTypes", std::move(types)},
                 {"goods", kGoods},
-                {"market", server.db.marketVersion()}}
+                {"market", server.db.marketVersion()},
+                {"auction", describeAuction(server.db.auction(server.auctionTicks), user)}}
         .dump();
 }
 
 // Sends a player's new state to all their tabs.
 void push(Server &server, const User &user) {
     if (const auto it = server.online.find(user.id); it != server.online.end()) {
-        for (Socket *ws : it->second) ws->send(stateMessage(server, user), uWS::OpCode::TEXT);
+        for (Socket *ws : it->second) ws->send(stateMessage(server, user, server.db.auction(server.auctionTicks)),
+                                          uWS::OpCode::TEXT);
     }
 }
 
@@ -228,6 +267,12 @@ void backupWhenDue(Server &server) {
 // those who are connected.
 void tick(Server &server) {
     try {
+        // First, so that the update below includes what was paid out or given back.
+        for (const std::int64_t winner : server.db.advanceAuction(server.auctionTicks)) {
+            const auto it = server.online.find(winner);
+            if (it == server.online.end()) continue;
+            for (Socket *ws : it->second) ws->getUserData()->land += kHectare;
+        }
         // The connected players' holdings, as the tick leaves them.
         World connected;
         server.db.update([&](World &world) {
@@ -237,6 +282,7 @@ void tick(Server &server) {
                     connected.insert(*it);
             }
         });
+        const Auction auction = server.db.auction(server.auctionTicks);
         for (const auto &[userId, sockets] : server.online) {
             const Player &player = *(*sockets.begin())->getUserData();
             Holdings &holdings = connected[userId];  // empty if they own nothing
@@ -244,7 +290,7 @@ void tick(Server &server) {
             User user{userId, player.name, player.land, std::move(holdings.factories), {}};
             for (const auto &[good, amount] : holdings.inventory)
                 user.inventory[good] = amount.get_str();
-            const std::string message = stateMessage(server, user);
+            const std::string message = stateMessage(server, user, auction);
             for (Socket *ws : sockets) ws->send(message, uWS::OpCode::TEXT);
         }
     } catch (const std::exception &error) {
@@ -431,6 +477,31 @@ void closeFactory(Server &server, Response *res, const std::string &token,
     reply(res, "200 OK", {{"user", describe(*updated)}});
 }
 
+void placeBid(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    const json input = json::parse(body, nullptr, false);
+    const auto amount = parseAmount(stringField(input, "amount"));
+    if (!amount) return replyError(res, "400 Bad Request", "Bid a whole number above zero.");
+
+    mpz_class least;
+    switch (server.db.placeBid(user->id, *amount, least)) {
+        case BidResult::TooLow:
+            return reply(res, "409 Conflict",
+                         {{"error", "Bid at least " + least.get_str() + " gold."}});
+        case BidResult::NotEnough:
+            return replyError(res, "409 Conflict", "You don't have that much gold.");
+        case BidResult::Done:
+            break;
+    }
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK",
+          {{"user", describe(*updated)},
+           {"auction", describeAuction(server.db.auction(server.auctionTicks), *updated)}});
+}
+
 // Handles a POST with a small JSON body, calling "handle" once it has arrived.
 using PostHandler = void (*)(Server &, Response *, const std::string &token,
                              const std::string &body);
@@ -503,6 +574,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, upgradeFactory); })
         .post("/api/factories/close",
               [&server](auto *res, auto *req) { postRoute(server, res, req, closeFactory); })
+        .post("/api/bids",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, placeBid); })
         .post("/api/factories",
               [&server](auto *res, auto *req) { postRoute(server, res, req, buildFactory); })
         .ws<Player>(
@@ -570,6 +643,7 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
 //   BARTERMOE_SECURE_COOKIE   set to 1 when served over HTTPS
 //   BARTERMOE_BACKUP_DIR      default "backups" next to the database
 //   BARTERMOE_BACKUP_TICKS    ticks between backups (default 5000), 0 for none
+//   BARTERMOE_AUCTION_TICKS   length of a land auction round (default 4000)
 int main() {
     std::map<std::string, Asset, std::less<>> assets;
     if (!loadAssets(assets)) return 1;
@@ -593,6 +667,8 @@ int main() {
         const char *backupTicks = std::getenv("BARTERMOE_BACKUP_TICKS");
         server.backupDir = backupDir ? std::filesystem::path(backupDir) : path.parent_path() / "backups";
         if (backupTicks) server.backupTicks = std::atol(backupTicks);
+        if (const char *ticks = std::getenv("BARTERMOE_AUCTION_TICKS"); ticks && std::atol(ticks) > 0)
+            server.auctionTicks = std::atol(ticks);
         run(server, assets, port ? std::atoi(port) : kDefaultPort, listening);
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());

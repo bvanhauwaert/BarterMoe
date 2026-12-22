@@ -352,6 +352,67 @@ int main() {
         CHECK(fair.offersFor("wood", "grain").empty());
     }
 
+    // The land auction.
+    {
+        // More land is never had for less than smaller groups bid, now or last time.
+        CHECK(bidFloor({{1, 80}, {2, 150}}, {}, 1) == 100);
+        CHECK(bidFloor({{1, 80}}, {}, 2) == 100);  // a low bid below changes nothing
+        CHECK(bidFloor({{1, 80}, {2, 150}}, {}, 3) == 150);
+        CHECK(bidFloor({{1, 80}}, {{2, 200}}, 3) == 200);  // group 2 was quiet
+
+        Database land(":memory:");
+        const auto ann = land.createUser("ann", "a")->id;
+        const auto ben = land.createUser("ben", "b")->id;
+        const auto cat = land.createUser("cat", "c")->id;
+        land.update([&](World &world) {
+            for (const auto id : {ann, ben, cat}) world[id].inventory["gold"] = 1000;
+        });
+        const auto gold = [&](std::int64_t id) { return land.findById(id)->inventory.at("gold"); };
+        // Runs one whole round of 5 ticks.
+        const auto round = [&] {
+            std::vector<std::int64_t> winners;
+            for (int i = 0; i < 5; ++i) {
+                for (const auto id : land.advanceAuction(5)) winners.push_back(id);
+            }
+            return winners;
+        };
+        mpz_class least;
+
+        CHECK(land.placeBid(ann, 2000, least) == BidResult::NotEnough);
+        CHECK(land.placeBid(ann, 99, least) == BidResult::TooLow && least == 100);
+        CHECK(land.placeBid(ann, 100, least) == BidResult::Done && gold(ann) == "900");
+        CHECK(land.placeBid(ben, 100, least) == BidResult::TooLow && least == 101);
+        CHECK(land.placeBid(ben, 150, least) == BidResult::Done);
+        CHECK(land.placeBid(ann, 200, least) == BidResult::Done);  // only the raise is taken
+        CHECK(gold(ann) == "800" && gold(ben) == "850");
+        CHECK(round() == std::vector<std::int64_t>{ann});
+        CHECK(land.findById(ann)->land == 20'000 && land.findById(ben)->land == 10'000);
+        CHECK(gold(ann) == "800" && gold(ben) == "1000");  // the loser gets it back
+        CHECK(land.auction(5).coffers == 200 && land.auction(5).bids.empty());
+
+        // Ann, now with 2 ha, must match what 1 ha bid last round, though it is quiet.
+        CHECK(land.placeBid(ann, 199, least) == BidResult::TooLow && least == 200);
+        CHECK(land.placeBid(ann, 200, least) == BidResult::Done);
+        // A smaller player bids more, so Ann's bid no longer wins.
+        CHECK(land.placeBid(ben, 300, least) == BidResult::Done);
+        CHECK(round() == std::vector<std::int64_t>{ben});
+        // The tenth tick has also paid each of the three 1 gold by now.
+        CHECK(gold(ann) == "801" && land.findById(ann)->land == 20'000);
+        CHECK(land.auction(5).coffers == 497);
+
+        // The state pays everyone 1 gold every 10 ticks, while it can pay all.
+        const mpz_class before = land.auction(5).coffers;
+        const mpz_class cats = mpz_class(gold(cat));
+        for (int i = 0; i < 10; ++i) land.advanceAuction(1000);
+        CHECK(mpz_class(gold(cat)) == cats + 1 && land.auction(5).coffers == before - 3);
+        for (int i = 0; i < 3000; ++i) land.advanceAuction(100000);
+        CHECK(land.auction(5).coffers < 3);
+        // Nothing was made or lost on the way.
+        mpz_class total = land.auction(5).coffers;
+        for (const auto id : {ann, ben, cat}) total += mpz_class(gold(id));
+        CHECK(total == 3000);
+    }
+
     // A database from before factories, with a single good per player, still opens.
     const char *path = "/tmp/bartermoe-test-old.db";
     std::remove(path);
