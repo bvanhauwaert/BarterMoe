@@ -104,10 +104,11 @@ std::string tokenCookie(const Server &server, std::string_view token) {
            std::to_string(kCookieSeconds) + (server.secureCookies ? "; Secure" : "");
 }
 
-// Land not taken up by factories. Negative for a player who has more factories
+// Land not taken up by factories and warehouses. Negative for a player who has more factories
 // than fit, from before factories took land.
 std::int64_t freeLand(const User &user) {
-    return user.land - static_cast<std::int64_t>(user.factories.size()) * kFactoryLand;
+    const auto used = static_cast<std::int64_t>(user.factories.size()) + user.warehouses;
+    return user.land - used * kFactoryLand;
 }
 
 json describe(const User &user) {
@@ -146,10 +147,25 @@ json describe(const User &user) {
         inventory.push_back(
             {{"good", good}, {"amount", it == user.inventory.end() ? "0" : it->second}});
     }
+    mpz_class used = user.offered;
+    for (const auto &[good, amount] : user.inventory) {
+        if (takesStorage(good)) used += mpz_class(amount, 10);
+    }
+    const mpz_class price = warehousePrice(user.warehouses);
+    const auto gold = user.inventory.find("gold");
+    const bool canBuy = freeLand(user) >= kFactoryLand && gold != user.inventory.end() &&
+                        mpz_class(gold->second, 10) >= price;
+
     return {{"name", user.name},
             {"land", user.land},
             {"freeLand", freeLand(user)},
             {"canBuild", freeLand(user) >= kFactoryLand},
+            {"storage",
+             {{"used", used.get_str()},
+              {"capacity", storageCapacity(user.warehouses).get_str()}}},
+            {"warehouses", user.warehouses},
+            {"warehousePrice", price.get_str()},
+            {"canBuyWarehouse", canBuy},
             {"factories", std::move(factories)},
             {"inventory", std::move(inventory)}};
 }
@@ -290,6 +306,8 @@ void tick(Server &server) {
             User user{userId, player.name, player.land, std::move(holdings.factories), {}};
             for (const auto &[good, amount] : holdings.inventory)
                 user.inventory[good] = amount.get_str();
+            user.warehouses = holdings.warehouses;
+            user.offered = holdings.offered;
             const std::string message = stateMessage(server, user, auction);
             for (Socket *ws : sockets) ws->send(message, uWS::OpCode::TEXT);
         }
@@ -502,6 +520,34 @@ void placeBid(Server &server, Response *res, const std::string &token, const std
            {"auction", describeAuction(server.db.auction(server.auctionTicks), *updated)}});
 }
 
+void buyWarehouse(Server &server, Response *res, const std::string &token, const std::string &) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    switch (server.db.buyWarehouse(user->id)) {
+        case Purchase::NoLand:
+            return replyError(res, "409 Conflict", "You need 1 ha of free land.");
+        case Purchase::NotEnough:
+            return replyError(res, "409 Conflict", "You don't have enough gold.");
+        case Purchase::Done:
+            break;
+    }
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
+void closeWarehouse(Server &server, Response *res, const std::string &token, const std::string &) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+    if (!server.db.closeWarehouse(user->id))
+        return replyError(res, "404 Not Found", "You have no warehouse.");
+
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
 // Handles a POST with a small JSON body, calling "handle" once it has arrived.
 using PostHandler = void (*)(Server &, Response *, const std::string &token,
                              const std::string &body);
@@ -576,6 +622,10 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, closeFactory); })
         .post("/api/bids",
               [&server](auto *res, auto *req) { postRoute(server, res, req, placeBid); })
+        .post("/api/warehouses",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, buyWarehouse); })
+        .post("/api/warehouses/close",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, closeWarehouse); })
         .post("/api/factories",
               [&server](auto *res, auto *req) { postRoute(server, res, req, buildFactory); })
         .ws<Player>(

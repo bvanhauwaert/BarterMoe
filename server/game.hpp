@@ -90,10 +90,35 @@ inline mpz_class production(int level, std::int64_t seconds) {
     return made;
 }
 
+// Everything but gold takes up storage, goods set aside in offers included.
+// What does not fit is lost. A warehouse takes a hectare, like a factory.
+inline constexpr int kFreeStorage = 50'000;
+// The first warehouse holds this much, and each further one twice the previous.
+inline constexpr int kFirstWarehouse = 75'000;
+// The first warehouse costs this much gold, and each further one twice that.
+inline constexpr int kWarehousePrice = 1'000;
+
+inline bool takesStorage(std::string_view good) { return good != "gold"; }
+
+inline mpz_class storageCapacity(int warehouses) {
+    mpz_class all = 1;
+    all <<= warehouses;
+    return (all - 1) * kFirstWarehouse + kFreeStorage;
+}
+
+// The price of the next warehouse for someone who has this many.
+inline mpz_class warehousePrice(int warehouses) {
+    mpz_class price = kWarehousePrice;
+    price <<= warehouses;
+    return price;
+}
+
 // The part of a player that ticks work on.
 struct Holdings {
     std::vector<Factory> factories;
     std::map<std::string, mpz_class> inventory;  // a missing good means none
+    int warehouses = 0;
+    mpz_class offered;  // goods in open offers, which take storage too
 };
 
 // Every player, by id.

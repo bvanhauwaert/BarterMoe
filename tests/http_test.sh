@@ -163,6 +163,10 @@ body_has 'at least 100'
 trade 409 "bid without gold" bids '{"amount":"500"}' -b "$jar"
 body_has 'much gold'
 
+trade 401 "warehouse without account" warehouses '{}'
+trade 409 "warehouse without land or gold" warehouses '{}' -b "$jar"
+trade 404 "close no warehouse" warehouses/close '{}' -b "$jar"
+
 kill -0 $pid 2>/dev/null || { echo "FAIL server died"; failures=1; }
 if [ $failures -eq 0 ]; then
     echo "HTTP tests passed"

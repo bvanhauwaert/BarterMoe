@@ -23,6 +23,7 @@
     <p id="playing">Playing as <strong id="player"></strong></p>
     <p id="offline" role="alert" hidden>Disconnected, reload to try again</p>
     <p>Your land: <strong id="land"></strong> (<span id="free-land"></span> free)</p>
+    <p>Storage: <strong id="storage"></strong></p>
     <details id="stock" class="card">
       <summary>Inventory</summary>
       <ul id="inventory"></ul>
@@ -78,6 +79,13 @@
         <button>Build</button>
       </form>
       <p id="build-error" role="alert"></p>
+    </details>
+    <details id="warehouses" class="card">
+      <summary>Warehouses</summary>
+      <p>You have <strong id="warehouse-count"></strong>. Goods that do not fit in your storage are lost.</p>
+      <button id="buy-warehouse" type="button"></button>
+      <button id="close-warehouse" type="button">Close a warehouse</button>
+      <p id="warehouse-error" role="alert"></p>
     </details>
   </section>
 </body>

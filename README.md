@@ -73,6 +73,14 @@ Environment variables:
 Before going public, follow "Deploying" below: HTTPS and rate limits come from
 nginx.
 
+## Storage and warehouses
+
+Everything but gold takes storage, goods set aside in barter offers included,
+and what does not fit is lost. Everyone can hold 50,000 goods. A warehouse takes
+a hectare and adds room: the first 75,000, and each further one twice as much as
+the one before. It is paid for in gold, 1,000 for the first and twice as much
+each time, which goes to the state.
+
 ## Land auction
 
 Every 4000 ticks, about 67 minutes, land is auctioned for gold. Players bid

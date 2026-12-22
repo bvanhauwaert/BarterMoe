@@ -145,6 +145,8 @@ Database::Database(const std::string &path) {
     // Older databases gave each player a single good. Factories replaced that.
     if (Statement(db_, "SELECT 1 FROM pragma_table_info('users') WHERE name = 'good'").step())
         exec("ALTER TABLE users DROP COLUMN good");
+    if (!Statement(db_, "SELECT 1 FROM pragma_table_info('users') WHERE name = 'warehouses'").step())
+        exec("ALTER TABLE users ADD COLUMN warehouses INTEGER NOT NULL DEFAULT 0");
     // Factories from before upgrades are all at level 1.
     if (!Statement(db_, "SELECT 1 FROM pragma_table_info('factories') WHERE name = 'level'")
              .step()) {
@@ -178,7 +180,7 @@ std::optional<User> Database::findByToken(std::string_view tokenKey) {
 }
 
 std::optional<User> Database::findById(std::int64_t userId) {
-    Statement query(db_, "SELECT id, name, land FROM users WHERE id = ?");
+    Statement query(db_, "SELECT id, name, land, warehouses FROM users WHERE id = ?");
     if (!query.bind(userId).step()) return std::nullopt;
     User user{query.number(0), query.text(1), query.number(2), {}, {}};
 
@@ -192,6 +194,10 @@ std::optional<User> Database::findById(std::int64_t userId) {
     while (factories.step())
         user.factories.push_back(
             {factories.number(0), factories.text(1), static_cast<int>(factories.number(2))});
+    user.warehouses = static_cast<int>(query.number(3));
+    for (const Offer &offer : offersBy(user.id)) {
+        if (takesStorage(offer.giveGood)) user.offered += offer.give;
+    }
     return user;
 }
 
@@ -219,6 +225,16 @@ void Database::update(const std::function<void(World &)> &change) {
     Statement inventory(db_, "SELECT user_id, good, amount FROM inventory");
     while (inventory.step())
         world[inventory.number(0)].inventory[inventory.text(1)] = mpz_class(inventory.text(2), 10);
+
+    Statement stores(db_, "SELECT id, warehouses FROM users WHERE warehouses > 0");
+    while (stores.step())
+        world[stores.number(0)].warehouses = static_cast<int>(stores.number(1));
+
+    Statement offered(db_, "SELECT user_id, give_good, give_amount FROM offers");
+    while (offered.step()) {
+        if (takesStorage(offered.text(1)))
+            world[offered.number(0)].offered += mpz_class(offered.text(2), 10);
+    }
 
     const World before = world;
     change(world);
@@ -306,6 +322,7 @@ Trade Database::postOffer(std::int64_t userId, std::string_view giveGood, const 
                              "UPDATE offers SET give_amount = ?, want_amount = ? WHERE id = ?");
             update.bind(give_.get_str()).bind(want_.get_str()).bind(resting.id).step();
         }
+        discardOverflow(resting.userId, giveGood);
         left -= fill.paid;
         done.total.paid += fill.paid;
         done.total.received += fill.received;
@@ -324,6 +341,7 @@ Trade Database::postOffer(std::int64_t userId, std::string_view giveGood, const 
         insert.bind(wantGood).bind(wanted.get_str()).step();
     }
 
+    if (done.total.received > 0) discardOverflow(userId, wantGood);
     transaction.commit();
     offersChanged();
     if (matched) *matched = std::move(done);
@@ -357,6 +375,9 @@ Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int6
     setAmount(offer->userId, offer->wantGood,
               amountOf(offer->userId, offer->wantGood) + offer->want);
     Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
+
+    discardOverflow(userId, offer->giveGood);
+    discardOverflow(offer->userId, offer->wantGood);
 
     transaction.commit();
     offersChanged();
@@ -576,4 +597,43 @@ std::vector<std::int64_t> Database::advanceAuction(long roundTicks) {
 
     transaction.commit();
     return winners;
+}
+
+void Database::discardOverflow(std::int64_t userId, std::string_view good) {
+    if (!takesStorage(good)) return;
+    const auto user = findById(userId);
+    mpz_class surplus = user->offered - storageCapacity(user->warehouses);
+    for (const auto &[name, amount] : user->inventory) {
+        if (takesStorage(name)) surplus += mpz_class(amount, 10);
+    }
+    if (surplus <= 0) return;
+    const mpz_class held = amountOf(userId, good);
+    setAmount(userId, good, surplus < held ? mpz_class(held - surplus) : mpz_class(0));
+}
+
+Purchase Database::buyWarehouse(std::int64_t userId) {
+    Transaction transaction(db_);
+    const auto user = findById(userId);
+    const auto used = static_cast<std::int64_t>(user->factories.size()) + user->warehouses;
+    if (user->land - used * kFactoryLand < kFactoryLand) return Purchase::NoLand;
+
+    const mpz_class price = warehousePrice(user->warehouses);
+    const mpz_class gold = amountOf(userId, "gold");
+    if (gold < price) return Purchase::NotEnough;
+    setAmount(userId, "gold", gold - price);
+    setStateValue("coffers", stateValue("coffers") + price);
+
+    Statement(db_, "UPDATE users SET warehouses = warehouses + 1 WHERE id = ?")
+        .bind(userId)
+        .step();
+    transaction.commit();
+    return Purchase::Done;
+}
+
+bool Database::closeWarehouse(std::int64_t userId) {
+    Statement close(db_,
+                    "UPDATE users SET warehouses = warehouses - 1 "
+                    "WHERE id = ? AND warehouses > 0");
+    close.bind(userId).step();
+    return sqlite3_changes(db_) > 0;
 }

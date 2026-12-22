@@ -21,6 +21,8 @@ struct User {
     // Amount per good, as a decimal integer of any size. A good that is not
     // listed here is one the player has none of.
     std::map<std::string, std::string> inventory;
+    int warehouses = 0;
+    mpz_class offered{};  // goods in open offers, which take storage too
 };
 
 // An open offer: the seller has set "give" aside and asks "want" for it.
@@ -60,6 +62,7 @@ struct Auction {
 };
 
 enum class BidResult { Done, TooLow, NotEnough };
+enum class Purchase { Done, NoLand, NotEnough };
 
 // All access to the database. Use from one thread only.
 // Methods throw std::runtime_error if SQLite fails.
@@ -110,6 +113,11 @@ public:
     // Returns who won land.
     std::vector<std::int64_t> advanceAuction(long roundTicks);
 
+    // Pays the state for a warehouse on a free hectare.
+    Purchase buyWarehouse(std::int64_t userId);
+    // Frees the hectare. Nothing is paid back. False if the player has none.
+    bool closeWarehouse(std::int64_t userId);
+
     // Writes a consistent copy of the whole database to a new file.
     void copyTo(const std::string &path);
 
@@ -129,6 +137,8 @@ private:
     void setStateValue(const char *key, const mpz_class &value);
     Bids lastBids();
     void settle();
+    // After a trade: loses what of "good" no longer fits.
+    void discardOverflow(std::int64_t userId, std::string_view good);
     void offersChanged();
 
     sqlite3 *db_ = nullptr;

@@ -5,6 +5,31 @@
 
 namespace {
 
+// How much more fits. Negative if the player holds too much.
+mpz_class room(const Holdings &player) {
+    mpz_class left = storageCapacity(player.warehouses) - player.offered;
+    for (const auto &[good, amount] : player.inventory) {
+        if (takesStorage(good)) left -= amount;
+    }
+    return left;
+}
+
+// Loses whatever does not fit, from the largest stocks first.
+void discardSurplus(Holdings &player) {
+    mpz_class surplus = -room(player);
+    while (surplus > 0) {
+        mpz_class *largest = nullptr;
+        for (auto &[good, amount] : player.inventory) {
+            if (takesStorage(good) && amount > 0 && (!largest || amount > *largest))
+                largest = &amount;
+        }
+        if (!largest) return;  // it is all in offers
+        const mpz_class lost = surplus < *largest ? surplus : *largest;
+        *largest -= lost;
+        surplus -= lost;
+    }
+}
+
 // A factory that lacks some of what it needs makes as much as it can.
 void run(const Factory &factory, const FactoryType &type, Holdings &player,
          std::int64_t seconds) {
@@ -21,10 +46,17 @@ void run(const Factory &factory, const FactoryType &type, Holdings &player,
         if (!good) break;
         player.inventory[good] -= made * amount;
     }
+    // A factory that uses goods makes fewer than it used, so only the others can
+    // run out of room.
+    if (!type.consumes[0].good && takesStorage(type.produces)) {
+        const mpz_class left = room(player);
+        if (left < made) made = left;
+    }
     if (made > 0) player.inventory[type.produces] += made;
 }
 
 void produce(Holdings &player, std::int64_t seconds) {
+    discardSurplus(player);
     // Those that need nothing go first, so their goods can be used at once.
     for (const bool consumers : {false, true}) {
         for (const Factory &factory : player.factories) {

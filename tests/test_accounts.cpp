@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
 #include "../server/auth.hpp"
@@ -413,6 +414,57 @@ int main() {
         CHECK(total == 3000);
     }
 
+    // Storage and warehouses.
+    {
+        CHECK(storageCapacity(0) == 50'000 && storageCapacity(1) == 125'000);
+        CHECK(storageCapacity(3) == 575'000);
+        CHECK(warehousePrice(0) == 1000 && warehousePrice(2) == 4000);
+
+        World full;
+        full[1].factories = {{1, "forestry"}, {2, "goldmine"}};
+        full[1].inventory["wood"] = 49'999;
+        simulate(full, 5);  // only one more wood fits, gold always does
+        CHECK(full[1].inventory.at("wood") == 50'000 && full[1].inventory.at("gold") == 10);
+        full[1].offered = 20;  // goods in offers take room, surplus is lost
+        simulate(full, 1);
+        CHECK(full[1].inventory.at("wood") == 49'980);
+
+        Database depot(":memory:");
+        const auto ann = depot.createUser("ann", "a")->id;
+        const auto ben = depot.createUser("ben", "b")->id;
+        const auto set = [&](std::int64_t id, const char *good, int amount) {
+            depot.update([&](World &world) { world[id].inventory[good] = amount; });
+        };
+        const auto held = [&](std::int64_t id, const char *good) {
+            return depot.findById(id)->inventory.at(good);
+        };
+
+        set(ann, "gold", 999);
+        CHECK(depot.buyWarehouse(ann) == Purchase::NotEnough);
+        set(ann, "gold", 5000);
+        CHECK(depot.buyWarehouse(ann) == Purchase::Done);
+        CHECK(held(ann, "gold") == "4000" && depot.auction(5).coffers == 1000);
+        CHECK(depot.buyWarehouse(ann) == Purchase::NoLand);
+        set(ann, "wood", 125'000);
+        depot.update([](World &world) { simulate(world, 1); });
+        CHECK(held(ann, "wood") == "125000");
+        CHECK(depot.closeWarehouse(ann) && !depot.closeWarehouse(ann));
+        depot.update([](World &world) { simulate(world, 1); });
+        CHECK(held(ann, "wood") == "50000");
+
+        // A trade that brings in more than fits loses the rest of what came in.
+        set(ben, "grain", 100);
+        set(ben, "stone", 49'900);
+        CHECK(depot.postOffer(ann, "wood", 500, "grain", 100) == Trade::Done);
+        CHECK(depot.acceptOffer(ben, depot.offersBy(ann)[0].id, *std::make_unique<std::int64_t>()) ==
+              Trade::Done);
+        CHECK(held(ben, "wood") == "100" && held(ben, "stone") == "49900");
+        CHECK(held(ann, "grain") == "100");
+        CHECK(depot.postOffer(ann, "wood", 10, "stone", 1) == Trade::Done);
+        CHECK(depot.postOffer(ben, "stone", 1, "wood", 10) == Trade::Done);
+        CHECK(held(ben, "wood") == "101" && held(ben, "stone") == "49899");
+    }
+
     // A database from before factories, with a single good per player, still opens.
     const char *path = "/tmp/bartermoe-test-old.db";
     std::remove(path);
@@ -435,15 +487,15 @@ int main() {
 
         // Amounts far beyond 64 bits come back exactly.
         const std::string huge = "123456789012345678901234567890";
-        const std::string insert = "INSERT INTO inventory VALUES (1, 'wood', '" + huge + "')";
+        const std::string insert = "INSERT INTO inventory VALUES (1, 'gold', '" + huge + "')";
         CHECK(sqlite3_exec(old, insert.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
-        CHECK(upgraded.findByToken("oldkey")->inventory.at("wood") == huge);
+        CHECK(upgraded.findByToken("oldkey")->inventory.at("gold") == huge);
 
         // Adding to a huge amount stays exact.
-        CHECK(sqlite3_exec(old, "INSERT INTO factories (user_id, kind) VALUES (1, 'forestry')",
+        CHECK(sqlite3_exec(old, "INSERT INTO factories (user_id, kind) VALUES (1, 'goldmine')",
                            nullptr, nullptr, nullptr) == SQLITE_OK);
         upgraded.update([](World &world) { simulate(world, 11); });
-        CHECK(upgraded.findById(1)->inventory.at("wood") == "123456789012345678901234567912");
+        CHECK(upgraded.findById(1)->inventory.at("gold") == "123456789012345678901234567912");
     }
     sqlite3_close(old);
     std::remove(path);

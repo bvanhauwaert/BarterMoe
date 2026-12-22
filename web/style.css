@@ -27,6 +27,7 @@ h2 {
   border-radius: 0.5rem;
 }
 
+#warehouses summary,
 #stock summary,
 #auction summary,
 #build summary,
@@ -47,6 +48,7 @@ select {
 }
 
 #bid-error:empty,
+#warehouse-error:empty,
 #build-error:empty,
 #barter-notice:empty,
 #barter-error:empty {
@@ -175,7 +177,8 @@ h3 {
 }
 
 #barter,
-#auction {
+#auction,
+#warehouses {
   margin-top: 0.75rem;
 }
 
@@ -201,4 +204,9 @@ input,
 button {
   min-height: 2.75rem;
   font: inherit;
+}
+
+#warehouses button {
+  width: 100%;
+  margin-top: 0.5rem;
 }

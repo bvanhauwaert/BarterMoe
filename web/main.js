@@ -100,6 +100,12 @@ function render(user) {
   $('#player').textContent = user.name;
   $('#land').textContent = `${user.land / 10_000} ha`;
   $('#free-land').textContent = `${Math.max(user.freeLand, 0) / 10_000} ha`;
+  $('#storage').textContent =
+    `${formatAmount(user.storage.used)} of ${formatAmount(user.storage.capacity)}`;
+  $('#warehouse-count').textContent = user.warehouses;
+  $('#buy-warehouse').textContent = `Buy warehouse for ${formatAmount(user.warehousePrice)} gold`;
+  $('#buy-warehouse').disabled = !user.canBuyWarehouse;
+  $('#close-warehouse').hidden = user.warehouses === 0;
   build.hidden = !user.canBuild;
   // Closed ones first, then the rest.
   const ids = new Set(user.factories.map(({ id }) => id));
@@ -188,6 +194,24 @@ buildForm.addEventListener('submit', async (event) => {
   } catch (error) {
     button.disabled = false;
     $('#build-error').textContent = error.message;
+  }
+});
+
+// The two warehouse buttons. The server decides whether it can be done.
+async function warehouse(path) {
+  $('#warehouse-error').textContent = '';
+  try {
+    const { user } = await api(path, {});
+    render(user);
+  } catch (error) {
+    $('#warehouse-error').textContent = error.message;
+  }
+}
+
+$('#buy-warehouse').addEventListener('click', () => warehouse('/api/warehouses'));
+$('#close-warehouse').addEventListener('click', () => {
+  if (confirm('Close a warehouse? Goods that no longer fit are lost, and no gold is returned.')) {
+    warehouse('/api/warehouses/close');
   }
 });
 
