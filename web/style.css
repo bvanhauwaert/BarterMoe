@@ -1,3 +1,7 @@
+:root {
+  --opener: #0b3d91;
+}
+
 body {
   max-width: 40rem;
   margin: 1rem auto;
@@ -23,18 +27,11 @@ h2 {
   border-radius: 0.5rem;
 }
 
+#stock summary,
 #auction summary,
 #build summary,
 #barter summary {
   padding: 0.5rem 0;
-  list-style: none;
-  text-decoration: underline;
-}
-
-#auction summary::-webkit-details-marker,
-#build summary::-webkit-details-marker,
-#barter summary::-webkit-details-marker {
-  display: none;
 }
 
 #auction form,
@@ -50,30 +47,24 @@ select {
 }
 
 #bid-error:empty,
-#your-bid:empty,
 #build-error:empty,
 #barter-notice:empty,
 #barter-error:empty {
   display: none;
 }
 
-
 /* A factory opens to show its level and what the next one takes. */
 #factories summary {
   display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+  align-items: baseline;
+  gap: 0.5rem;
   padding: 0.25rem 0;
-  list-style: none;
-}
-
-#factories summary::-webkit-details-marker {
-  display: none;
 }
 
 #factories summary span {
+  margin-left: auto;
+  color: CanvasText;
   font-weight: normal;
-  text-decoration: underline;
 }
 
 #factories dl {
@@ -93,11 +84,34 @@ select {
   margin-top: 0.5rem;
 }
 
-/* Tall enough to tap. */
+/* Tall enough to tap. Everything that opens has an arrow, drawn here so that it
+   looks the same everywhere, and shares the dark blue of its name. */
 summary {
   padding: 0.75rem 0;
+  color: var(--opener);
   font-weight: bold;
+  list-style: none;
   cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before,
+#own-offer::before {
+  content: "\25B8";
+  display: inline-block;
+  width: 1em;
+}
+
+details[open] > summary::before,
+#own-offer[aria-expanded="true"]::before {
+  content: "\25BE";
+}
+
+#own-offer {
+  color: var(--opener);
 }
 
 #inventory {

@@ -97,6 +97,7 @@ function renderFactory(factory) {
 }
 
 function render(user) {
+  $('#player').textContent = user.name;
   $('#land').textContent = `${user.land / 10_000} ha`;
   $('#free-land').textContent = `${Math.max(user.freeLand, 0) / 10_000} ha`;
   build.hidden = !user.canBuild;
@@ -126,6 +127,7 @@ setupMarket({ api, formatAmount, render });
 setupAuction({ api, formatAmount, render });
 
 function showGame(user) {
+  status.hidden = true;  // only of use before the game is shown
   form.hidden = true;
   game.hidden = false;
   render(user);
@@ -135,13 +137,11 @@ function showGame(user) {
 function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${protocol}//${location.host}/ws`);
-  status.textContent = 'Connecting…';
 
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
     if (message.type !== 'state') return;
 
-    status.textContent = 'Connected';
     render(message.user);
     if (message.goods) setGoods(message.goods);
     marketChanged(message.market);
@@ -155,7 +155,8 @@ function connect() {
   });
 
   socket.addEventListener('close', () => {
-    status.textContent = 'Disconnected. Reload to try again.';
+    $('#playing').hidden = true;
+    $('#offline').hidden = false;
   });
 }
 

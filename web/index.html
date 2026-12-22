@@ -20,8 +20,10 @@
   </form>
 
   <section id="game" hidden>
+    <p id="playing">Playing as <strong id="player"></strong></p>
+    <p id="offline" role="alert" hidden>Disconnected, reload to try again</p>
     <p>Your land: <strong id="land"></strong> (<span id="free-land"></span> free)</p>
-    <details>
+    <details id="stock" class="card">
       <summary>Inventory</summary>
       <ul id="inventory"></ul>
       <p id="no-goods">Your inventory is empty.</p>
@@ -55,9 +57,8 @@
     </details>
     <details id="auction" class="card">
       <summary>Land auction</summary>
-      <p>Closes in <strong id="auction-left"></strong>. Highest bid in each group wins 1 ha.</p>
-      <ul id="bid-groups" class="offers"></ul>
-      <p id="your-bid"></p>
+      <p>Closes in <strong id="auction-left"></strong>.</p>
+      <p id="best-bid"></p>
       <form id="bid-form">
         <label><span>Your bid in gold, at least <strong id="least-bid"></strong></span>
           <input name="amount" inputmode="numeric" pattern="[0-9]+" maxlength="1000" required
@@ -66,7 +67,6 @@
         <button>Place bid</button>
       </form>
       <p id="bid-error" role="alert"></p>
-      <p>State coffers: <strong id="coffers"></strong> gold</p>
     </details>
     <h2>Factories</h2>
     <ul id="factories"></ul>
