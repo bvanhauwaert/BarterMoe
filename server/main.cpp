@@ -139,7 +139,8 @@ json describe(const User &user) {
                              {"cost", std::move(needed)},
                              {"canUpgrade", canUpgrade},
                              {"worker", factory.worker},
-                             {"wage", wage(factory.level, 1).get_str()}});
+                             {"wage", wage(factory.level, 1).get_str()},
+                             {"food", type->food ? type->food : "bread or meat"}});
         for (const auto &[good, amount] : type->consumes) {
             if (!good) break;
             const mpz_class used = production(factory.level, 1) * amount;

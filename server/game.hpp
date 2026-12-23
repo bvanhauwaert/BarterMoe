@@ -22,7 +22,8 @@ inline constexpr long kProductionTicks = 2;
 // Every good in the game, in the order the inventory lists them.
 inline constexpr const char *kGoods[] = {"wood", "grain", "gold",   "bread",
                                          "stone", "planks", "ore", "steel",
-                                         "clay", "bricks", "tools"};
+                                         "clay", "bricks", "tools", "cows",
+                                         "meat"};
 
 struct FactoryType {
     const char *kind;  // as stored in the database
@@ -40,6 +41,8 @@ struct FactoryType {
         const char *good;
         int amount;
     } consumes[2] = {};
+    // What its worker eats. Null means bread or meat, whichever there is more of.
+    const char *food = nullptr;
 };
 
 inline constexpr FactoryType kFactoryTypes[] = {
@@ -47,13 +50,15 @@ inline constexpr FactoryType kFactoryTypes[] = {
     {"farm", "Farm", "grain", 2, {"wood", "stone"}, "tools"},
     {"quarry", "Quarry", "stone", 2, {"wood", "grain"}, "tools"},
     {"goldmine", "Gold mine", "gold", 50, {"planks", "stone"}, "tools"},
-    {"bakery", "Bakery", "bread", 2, {"planks", "stone"}, "bricks", {{"grain", 2}}},
+    {"bakery", "Bakery", "bread", 2, {"planks", "stone"}, "bricks", {{"grain", 2}}, "meat"},
     {"sawmill", "Sawmill", "planks", 2, {"stone", "bread"}, "bricks", {{"wood", 2}}},
     {"oremine", "Ore mine", "ore", 3, {"planks", "stone", "steel"}, "tools"},
     {"smelter", "Smelter", "steel", 4, {"planks", "stone"}, "bricks", {{"ore", 2}, {"wood", 3}}},
     {"claypit", "Clay pit", "clay", 2, {"wood", "grain"}, "tools"},
     {"kiln", "Kiln", "bricks", 3, {"stone", "planks"}, "tools", {{"clay", 2}, {"wood", 1}}},
     {"workshop", "Workshop", "tools", 5, {"planks", "steel"}, "bricks", {{"steel", 1}, {"planks", 2}}},
+    {"ranch", "Ranch", "cows", 2, {"wood", "grain"}, "tools"},
+    {"butcher", "Butcher", "meat", 2, {"planks", "stone"}, "bricks", {{"cows", 2}}, "bread"},
 };
 
 // From this level on, an upgrade also takes the factory's later good.
@@ -76,7 +81,7 @@ struct Factory {
     std::int64_t id = 0;
     std::string kind;
     int level = 1;
-    bool worker = false;  // hired: more output, for bread
+    bool worker = false;  // hired: more output, for food
 };
 
 inline const FactoryType *findFactoryType(std::string_view kind) {
@@ -114,7 +119,7 @@ inline mpz_class production(int level, std::int64_t seconds) {
 }
 
 // A hired worker adds half to what a factory makes, without more ingredients,
-// and eats this much bread. A worker who cannot be fed adds nothing.
+// and eats this much food. A worker who cannot be fed adds nothing.
 inline mpz_class wage(int level, std::int64_t seconds) { return production(level, seconds) / 2; }
 
 // Everything but gold takes up storage, goods set aside in offers included.

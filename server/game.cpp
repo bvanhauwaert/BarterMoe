@@ -50,9 +50,16 @@ void run(const Factory &factory, const FactoryType &type, Holdings &player,
     if (factory.worker && made > 0 && (type.consumes[0].good || !takesStorage(type.produces) ||
                                       room(player) > 0)) {
         const mpz_class eaten = wage(factory.level, seconds);
-        const auto bread = player.inventory.find("bread");
-        if (bread != player.inventory.end() && bread->second >= eaten) {
-            bread->second -= eaten;
+        // All of one kind, the one there is most of if the worker will eat both.
+        mpz_class *food = nullptr;
+        for (const std::string_view good : {"bread", "meat"}) {
+            if (type.food && good != type.food) continue;
+            const auto held = player.inventory.find(std::string(good));
+            if (held != player.inventory.end() && (!food || held->second > *food))
+                food = &held->second;
+        }
+        if (food && *food >= eaten) {
+            *food -= eaten;
             made += made / 2;
         }
     }

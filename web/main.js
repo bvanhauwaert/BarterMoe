@@ -113,7 +113,7 @@ function renderFactory(factory) {
   const worker = item.querySelector('.worker input');
   if (!worker.disabled) worker.checked = factory.worker;
   set('.worker span',
-    `Hire a worker: 50% more for ${formatAmount(factory.wage)} bread every 2 seconds`);
+    `Hire a worker: 50% more for ${formatAmount(factory.wage)} ${factory.food} every 2 seconds`);
 }
 
 function render(user) {

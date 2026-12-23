@@ -28,8 +28,10 @@ A bakery turns every two grain into one bread, and makes less or nothing when
 there is not enough grain. A bakery comes with no grain: buy some, or farm it first and then switch.
 
 A factory can hire a worker, who adds half to what it makes without using more
-ingredients. The worker eats half as much bread as the factory makes by itself
-(1 each time at level 1), and adds nothing while there is not enough.
+ingredients. The worker eats half as much food as the factory makes by itself
+(1 each time at level 1), and adds nothing while there is not enough. The food is
+bread or meat, whichever there is more of, but a bakery's worker only eats meat
+and a butcher's only bread.
 
 Closing a factory frees its land and returns nothing else.
 
@@ -37,6 +39,8 @@ A sawmill works like the bakery, turning two wood into one plank, and a smelter
 makes one steel out of two ore and three wood. A kiln makes one brick out of two
 clay and one wood, and a workshop one set of tools out of one steel and two
 planks.
+
+A ranch raises cows, and a butcher turns two cows into one meat.
 
 Upgrading consumes goods, the same amount of each: 100 at first, times the
 factory's hardness for every level after that. Gold is never needed. From level 4
@@ -55,6 +59,8 @@ on, an upgrade also takes tools or bricks, as much of it as of the others.
 | Clay pit | wood, grain | tools | 2 |
 | Kiln | stone, planks | tools | 3 |
 | Workshop | planks, steel | bricks | 5 |
+| Ranch | wood, grain | tools | 2 |
+| Butcher | planks, stone | bricks | 2 |
 
 ## Artificial players
 
@@ -62,7 +68,7 @@ With the server running, in another terminal:
 
 ```sh
 make bot                 # builds a random factory
-make bot KIND=goldmine   # or forestry, farm, quarry, oremine, claypit
+make bot KIND=goldmine   # or forestry, farm, quarry, oremine, claypit, ranch
 ```
 
 It offers some of what it holds, produced or bought, every few seconds until you press

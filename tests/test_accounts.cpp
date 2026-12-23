@@ -360,6 +360,30 @@ int main() {
         CHECK(firm.findById(id)->inventory.at("grain") == "3");
     }
 
+    // Workers eat bread or meat, whichever there is more of; bakers eat meat and
+    // butchers bread.
+    {
+        World town;
+        town[1].factories = {{1, "farm", 1, true}};
+        town[1].inventory = {{"bread", 2}, {"meat", 5}};
+        simulate(town, 1);
+        CHECK(town[1].inventory.at("meat") == 4 && town[1].inventory.at("bread") == 2);
+
+        town[1].factories = {{1, "bakery", 1, true}};
+        town[1].inventory = {{"grain", 4}, {"bread", 9}};
+        simulate(town, 1);  // no meat, so no help
+        CHECK(town[1].inventory.at("bread") == 11);
+        town[1].inventory = {{"grain", 4}, {"meat", 1}};
+        simulate(town, 1);
+        CHECK(town[1].inventory.at("bread") == 3 && town[1].inventory.at("meat") == 0);
+
+        town[1].factories = {{1, "butcher", 1, true}};
+        town[1].inventory = {{"cows", 4}, {"bread", 1}, {"meat", 9}};
+        simulate(town, 1);
+        CHECK(town[1].inventory.at("meat") == 12 && town[1].inventory.at("cows") == 0);
+        CHECK(town[1].inventory.at("bread") == 0);
+    }
+
     // Backups: complete copies, and only the newest are kept.
     {
         namespace fs = std::filesystem;
