@@ -334,6 +334,32 @@ int main() {
         CHECK(works[1].inventory.at("steel") == 3 && works[1].inventory.at("planks") == 1);
     }
 
+    // A worker adds half, takes no more ingredients, and eats bread.
+    {
+        World shop;
+        shop[1].factories = {{1, "sawmill", 1, true}};
+        shop[1].inventory = {{"wood", 20}};
+        simulate(shop, 1);  // no bread, no extra
+        CHECK(shop[1].inventory.at("planks") == 2 && shop[1].inventory.at("wood") == 16);
+        shop[1].inventory["bread"] = 1;
+        simulate(shop, 1);
+        CHECK(shop[1].inventory.at("planks") == 5 && shop[1].inventory.at("wood") == 12);
+        CHECK(shop[1].inventory.at("bread") == 0);
+        shop[1].inventory = {{"bread", 5}};  // nothing to work on, nothing eaten
+        simulate(shop, 1);
+        CHECK(shop[1].inventory.at("bread") == 5);
+
+        Database firm(":memory:");
+        const auto id = firm.createUser("cat", "c")->id;
+        firm.addFactory(id, "farm");
+        const auto farm = firm.findById(id)->factories[0].id;
+        CHECK(!firm.findById(id)->factories[0].worker);
+        CHECK(!firm.setWorker(id + 1, farm, true));
+        CHECK(firm.setWorker(id, farm, true) && firm.findById(id)->factories[0].worker);
+        firm.update([&](World &world) { world[id].inventory["bread"] = 1; simulate(world, 1); });
+        CHECK(firm.findById(id)->inventory.at("grain") == "3");
+    }
+
     // Backups: complete copies, and only the newest are kept.
     {
         namespace fs = std::filesystem;

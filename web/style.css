@@ -245,3 +245,19 @@ button {
   width: 100%;
   margin-top: 0.5rem;
 }
+
+/* One line to tap: the box, then what it does. */
+#factories .worker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.worker input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+}

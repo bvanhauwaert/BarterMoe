@@ -152,6 +152,8 @@ Database::Database(const std::string &path) {
              .step()) {
         exec("ALTER TABLE factories ADD COLUMN level INTEGER NOT NULL DEFAULT 1");
     }
+    if (!Statement(db_, "SELECT 1 FROM pragma_table_info('factories') WHERE name = 'worker'").step())
+        exec("ALTER TABLE factories ADD COLUMN worker INTEGER NOT NULL DEFAULT 0");
 }
 
 Database::~Database() { sqlite3_close(db_); }
@@ -189,11 +191,12 @@ std::optional<User> Database::findById(std::int64_t userId) {
     while (inventory.step()) user.inventory[inventory.text(0)] = inventory.text(1);
 
     Statement factories(
-        db_, "SELECT id, kind, level FROM factories WHERE user_id = ? ORDER BY id");
+        db_, "SELECT id, kind, level, worker FROM factories WHERE user_id = ? ORDER BY id");
     factories.bind(user.id);
     while (factories.step())
         user.factories.push_back(
-            {factories.number(0), factories.text(1), static_cast<int>(factories.number(2))});
+            {factories.number(0), factories.text(1), static_cast<int>(factories.number(2)),
+             factories.number(3) != 0});
     user.warehouses = static_cast<int>(query.number(3));
     for (const Offer &offer : offersBy(user.id)) {
         if (takesStorage(offer.giveGood)) user.offered += offer.give;
@@ -204,6 +207,12 @@ std::optional<User> Database::findById(std::int64_t userId) {
 void Database::addFactory(std::int64_t userId, std::string_view kind) {
     Statement insert(db_, "INSERT INTO factories (user_id, kind) VALUES (?, ?)");
     insert.bind(userId).bind(kind).step();
+}
+
+bool Database::setWorker(std::int64_t userId, std::int64_t factoryId, bool hired) {
+    Statement set(db_, "UPDATE factories SET worker = ? WHERE id = ? AND user_id = ?");
+    set.bind(std::int64_t{hired}).bind(factoryId).bind(userId).step();
+    return sqlite3_changes(db_) > 0;
 }
 
 bool Database::closeFactory(std::int64_t userId, std::int64_t factoryId) {
@@ -217,10 +226,11 @@ void Database::update(const std::function<void(World &)> &change) {
 
     World world;
     Statement factories(db_,
-                        "SELECT user_id, id, kind, level FROM factories ORDER BY id");
+                        "SELECT user_id, id, kind, level, worker FROM factories ORDER BY id");
     while (factories.step())
         world[factories.number(0)].factories.push_back(
-            {factories.number(1), factories.text(2), static_cast<int>(factories.number(3))});
+            {factories.number(1), factories.text(2), static_cast<int>(factories.number(3)),
+             factories.number(4) != 0});
 
     Statement inventory(db_, "SELECT user_id, good, amount FROM inventory");
     while (inventory.step())

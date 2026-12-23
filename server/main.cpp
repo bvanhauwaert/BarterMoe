@@ -136,7 +136,9 @@ json describe(const User &user) {
                              {"rate", production(factory.level, 1).get_str()},
                              {"hardness", type->hardness},
                              {"cost", std::move(needed)},
-                             {"canUpgrade", canUpgrade}});
+                             {"canUpgrade", canUpgrade},
+                             {"worker", factory.worker},
+                             {"wage", wage(factory.level, 1).get_str()}});
         for (const auto &[good, amount] : type->consumes) {
             if (!good) break;
             const mpz_class used = production(factory.level, 1) * amount;
@@ -454,6 +456,21 @@ std::int64_t requestedId(const std::string &body) {
     return input["id"].get<std::int64_t>();
 }
 
+void setWorker(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    const json input = json::parse(body, nullptr, false);
+    if (!input.is_object() || !input.contains("hired") || !input["hired"].is_boolean())
+        return replyError(res, "400 Bad Request", "Say whether to hire.");
+    if (!server.db.setWorker(user->id, requestedId(body), input["hired"].get<bool>()))
+        return replyError(res, "404 Not Found", "You have no such factory.");
+
+    const auto updated = server.db.findById(user->id);
+    push(server, *updated);
+    reply(res, "200 OK", {{"user", describe(*updated)}});
+}
+
 void cancelOffer(Server &server, Response *res, const std::string &token, const std::string &body) {
     const auto user = findPlayer(server, token);
     if (!user) return replyError(res, "401 Unauthorized", "Register first.");
@@ -625,6 +642,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
         .post("/api/factories/upgrade",
               [&server](auto *res, auto *req) { postRoute(server, res, req, upgradeFactory); })
+        .post("/api/factories/worker",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, setWorker); })
         .post("/api/factories/close",
               [&server](auto *res, auto *req) { postRoute(server, res, req, closeFactory); })
         .post("/api/bids",

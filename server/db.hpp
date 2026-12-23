@@ -84,6 +84,8 @@ public:
     // Removes it, which frees its land. Nothing else is returned. False if the
     // player has no such factory.
     bool closeFactory(std::int64_t userId, std::int64_t factoryId);
+    // Hires or dismisses a factory's worker. False if it is not theirs.
+    bool setWorker(std::int64_t userId, std::int64_t factoryId, bool hired);
 
     // Barter. Each of these happens completely or not at all.
 

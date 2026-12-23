@@ -46,6 +46,16 @@ void run(const Factory &factory, const FactoryType &type, Holdings &player,
         if (!good) break;
         player.inventory[good] -= made * amount;
     }
+    // Not for a factory that makes nothing, or has nowhere to put it.
+    if (factory.worker && made > 0 && (type.consumes[0].good || !takesStorage(type.produces) ||
+                                      room(player) > 0)) {
+        const mpz_class eaten = wage(factory.level, seconds);
+        const auto bread = player.inventory.find("bread");
+        if (bread != player.inventory.end() && bread->second >= eaten) {
+            bread->second -= eaten;
+            made += made / 2;
+        }
+    }
     // A factory that uses goods makes fewer than it used, so only the others can
     // run out of room.
     if (!type.consumes[0].good && takesStorage(type.produces)) {

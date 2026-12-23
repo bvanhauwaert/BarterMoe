@@ -73,6 +73,7 @@ struct Factory {
     std::int64_t id = 0;
     std::string kind;
     int level = 1;
+    bool worker = false;  // hired: more output, for bread
 };
 
 inline const FactoryType *findFactoryType(std::string_view kind) {
@@ -108,6 +109,10 @@ inline mpz_class production(int level, std::int64_t seconds) {
     made >>= level - 1;
     return made;
 }
+
+// A hired worker adds half to what a factory makes, without more ingredients,
+// and eats this much bread. A worker who cannot be fed adds nothing.
+inline mpz_class wage(int level, std::int64_t seconds) { return production(level, seconds) / 2; }
 
 // Everything but gold takes up storage, goods set aside in offers included.
 // What does not fit is lost. A warehouse takes a hectare, like a factory.

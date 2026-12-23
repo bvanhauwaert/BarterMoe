@@ -26,6 +26,10 @@ rounded down to whole goods per second.
 A bakery turns every two grain into one bread, and makes less or nothing when
 there is not enough grain. A bakery comes with no grain: buy some, or farm it first and then switch.
 
+A factory can hire a worker, who adds half to what it makes without using more
+ingredients. The worker eats half as much bread as the factory makes by itself
+(1 per second at level 1), and adds nothing while there is not enough.
+
 Closing a factory frees its land and returns nothing else.
 
 A sawmill works like the bakery, turning two wood into one plank, and a smelter

@@ -39,12 +39,28 @@ function factoryCard(id) {
         <dt>Production</dt><dd class="rate"></dd>
         <dt>Next level costs</dt><dd class="cost"></dd>
       </dl>
+      <label class="worker"><input type="checkbox"><span></span></label>
       <button type="button" class="upgrade">Upgrade</button>
       <button type="button" class="close">Close factory</button>
       <p role="alert"></p>
     </details>`;
   const button = item.querySelector('.upgrade');
   const close = item.querySelector('.close');
+  const worker = item.querySelector('.worker input');
+  worker.addEventListener('change', async () => {
+    // Disabled meanwhile, so that a tick does not put the box back.
+    worker.disabled = true;
+    error.textContent = '';
+    try {
+      const { user } = await api('/api/factories/worker', { id, hired: worker.checked });
+      worker.disabled = false;
+      render(user);
+    } catch (failure) {
+      worker.disabled = false;
+      worker.checked = !worker.checked;
+      error.textContent = failure.message;
+    }
+  });
   const error = item.querySelector('p');
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -94,6 +110,9 @@ function renderFactory(factory) {
   set('.cost', factory.cost
     .map(({ good, amount }) => `${formatAmount(amount)} ${good}`).join(', '));
   item.querySelector('.upgrade').disabled = !factory.canUpgrade;
+  const worker = item.querySelector('.worker input');
+  if (!worker.disabled) worker.checked = factory.worker;
+  set('.worker span', `Hire a worker: 50% more for ${formatAmount(factory.wage)} bread per second`);
 }
 
 function render(user) {
