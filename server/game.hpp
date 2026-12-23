@@ -14,8 +14,10 @@
 #include <thread>
 #include <vector>
 
-// How often the game advances. Rates are per second whatever this is.
+// How often the game advances.
 inline constexpr std::int64_t kTickSeconds = 1;
+// Factories only work on every so many ticks. Payouts and auctions count all.
+inline constexpr long kProductionTicks = 2;
 
 // Every good in the game, in the order the inventory lists them.
 inline constexpr const char *kGoods[] = {"wood", "grain", "gold",   "bread",
@@ -66,7 +68,8 @@ inline constexpr std::int64_t kStartingLand = 10'000;
 // Every factory takes up this much.
 inline constexpr std::int64_t kFactoryLand = 10'000;
 
-// Level 1 makes this many per second, and each level half as much again.
+// Level 1 makes this many each time factories work, and each level half as much
+// again.
 inline constexpr int kBaseProduction = 2;
 
 struct Factory {

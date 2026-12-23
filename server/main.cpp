@@ -59,6 +59,7 @@ struct Server {
     std::map<std::int64_t, std::set<Socket *>> online;
     // Registered players. Kept here, as every state message carries it.
     std::int64_t users = 0;
+    long ticks = 0;  // since the server started
 
     explicit Server(const std::string &dbPath) : db(dbPath), users(db.userCount()) {}
 };
@@ -289,6 +290,7 @@ void backupWhenDue(Server &server) {
 // Runs on the server thread. Advances every player, away or not, then tells
 // those who are connected.
 void tick(Server &server) {
+    ++server.ticks;
     try {
         // First, so that the update below includes what was paid out or given back.
         for (const std::int64_t winner : server.db.advanceAuction(server.auctionTicks)) {
@@ -299,7 +301,7 @@ void tick(Server &server) {
         // The connected players' holdings, as the tick leaves them.
         World connected;
         server.db.update([&](World &world) {
-            simulate(world, kTickSeconds);
+            if (server.ticks % kProductionTicks == 0) simulate(world, kTickSeconds);
             for (const auto &[userId, sockets] : server.online) {
                 if (const auto it = world.find(userId); it != world.end())
                     connected.insert(*it);

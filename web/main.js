@@ -104,7 +104,7 @@ function renderFactory(factory) {
   set('summary span', `level ${factory.level}`);
   set('.level', factory.level);
   const { uses } = factory;
-  set('.rate', `${formatAmount(factory.rate)} ${factory.produces} per second`
+  set('.rate', `${formatAmount(factory.rate)} ${factory.produces} every 2 seconds`
     + (uses ? `, using ${uses.map(({ good, amount }) => `${formatAmount(amount)} ${good}`)
       .join(' and ')}` : ''));
   set('.cost', factory.cost
@@ -112,7 +112,8 @@ function renderFactory(factory) {
   item.querySelector('.upgrade').disabled = !factory.canUpgrade;
   const worker = item.querySelector('.worker input');
   if (!worker.disabled) worker.checked = factory.worker;
-  set('.worker span', `Hire a worker: 50% more for ${formatAmount(factory.wage)} bread per second`);
+  set('.worker span',
+    `Hire a worker: 50% more for ${formatAmount(factory.wage)} bread every 2 seconds`);
 }
 
 function render(user) {

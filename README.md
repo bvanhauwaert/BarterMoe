@@ -21,14 +21,15 @@ Then open http://localhost:3000.
 ## Factories
 
 Opening a factory shows its level, what it makes and what the next level costs.
-A factory makes 2 per second at level 1, and each level half as much again,
-rounded down to whole goods per second.
+Factories work every other tick, that is every 2 seconds. A factory then makes 2
+at level 1, and each level half as much again,
+rounded down to whole goods.
 A bakery turns every two grain into one bread, and makes less or nothing when
 there is not enough grain. A bakery comes with no grain: buy some, or farm it first and then switch.
 
 A factory can hire a worker, who adds half to what it makes without using more
 ingredients. The worker eats half as much bread as the factory makes by itself
-(1 per second at level 1), and adds nothing while there is not enough.
+(1 each time at level 1), and adds nothing while there is not enough.
 
 Closing a factory frees its land and returns nothing else.
 
