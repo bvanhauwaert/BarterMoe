@@ -58,6 +58,15 @@
       <h3>Your offers</h3>
       <ul id="my-offers" class="offers"></ul>
     </details>
+    <details id="chat" class="card">
+      <summary>Chat</summary>
+      <ul id="chat-lines"></ul>
+      <form id="chat-form">
+        <input name="text" aria-label="Message" maxlength="140" autocomplete="off" required>
+        <button>Send</button>
+      </form>
+      <p id="chat-error" role="alert"></p>
+    </details>
     <details id="auction" class="card">
       <summary>Land auction</summary>
       <p>Closes in <strong id="auction-left"></strong>.</p>

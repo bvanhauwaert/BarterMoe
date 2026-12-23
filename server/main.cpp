@@ -1,5 +1,7 @@
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -38,6 +40,15 @@ struct Asset {
     std::string body;
 };
 
+// What the chat remembers, in memory only: it is gone after a restart.
+constexpr std::size_t kChatLines = 10;
+constexpr std::size_t kChatLength = 140;  // characters
+constexpr std::chrono::seconds kChatCooldown{3};
+
+struct ChatLine {
+    std::string name, text;
+};
+
 // What a socket remembers. The name and land are copies, so that ticks need not
 // look them up: neither changes. Selling land would have to update it here.
 struct Player {
@@ -60,6 +71,9 @@ struct Server {
     // Registered players. Kept here, as every state message carries it.
     std::int64_t users = 0;
     long ticks = 0;  // since the server started
+    std::deque<ChatLine> chat;
+    // When each player last said something.
+    std::map<std::int64_t, std::chrono::steady_clock::time_point> spoke;
 
     explicit Server(const std::string &dbPath) : db(dbPath), users(db.userCount()) {}
 };
@@ -75,6 +89,7 @@ bool loadAssets(std::map<std::string, Asset, std::less<>> &assets) {
         {"/market.js", "web/market.js", "text/javascript; charset=utf-8"},
         {"/auction.js", "web/auction.js", "text/javascript; charset=utf-8"},
         {"/theme.js", "web/theme.js", "text/javascript; charset=utf-8"},
+        {"/chat.js", "web/chat.js", "text/javascript; charset=utf-8"},
         {"/style.css", "web/style.css", "text/css; charset=utf-8"},
     };
 
@@ -453,6 +468,57 @@ void postOffer(Server &server, Response *res, const std::string &token, const st
 }
 
 // The id in a request, or 0, which nothing has.
+std::string chatMessage(const Server &server) {
+    json lines = json::array();
+    for (const ChatLine &line : server.chat)
+        lines.push_back({{"name", line.name}, {"text", line.text}});
+    return json{{"type", "chat"}, {"lines", std::move(lines)}}.dump();
+}
+
+// The text as one line without spaces around it. Empty if there is nothing to
+// say. The JSON parser has already checked that it is UTF-8.
+std::string tidyChat(std::string text) {
+    for (char &c : text) {
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
+    }
+    const auto first = text.find_first_not_of(' ');
+    if (first == std::string::npos) return "";
+    return text.substr(first, text.find_last_not_of(' ') - first + 1);
+}
+
+void say(Server &server, Response *res, const std::string &token, const std::string &body) {
+    const auto user = findPlayer(server, token);
+    if (!user) return replyError(res, "401 Unauthorized", "Register first.");
+
+    const json input = json::parse(body, nullptr, false);
+    if (!input.is_object() || !input.contains("text") || !input["text"].is_string())
+        return replyError(res, "400 Bad Request", "Say something.");
+    const std::string text = tidyChat(input["text"].get<std::string>());
+    if (text.empty()) return replyError(res, "400 Bad Request", "Say something.");
+    // In UTF-8, every byte but a continuation byte starts a character.
+    std::size_t length = 0;
+    for (const char c : text) length += (c & 0xc0) != 0x80;
+    if (length > kChatLength)
+        return replyError(res, "400 Bad Request", "At most 140 characters.");
+
+    const auto now = std::chrono::steady_clock::now();
+    const auto [last, first] = server.spoke.try_emplace(user->id, now);
+    if (!first) {
+        if (now - last->second < kChatCooldown)
+            return replyError(res, "429 Too Many Requests", "Wait a few seconds.");
+        last->second = now;
+    }
+
+    server.chat.push_back({user->name, text});
+    if (server.chat.size() > kChatLines) server.chat.pop_front();
+
+    const std::string message = chatMessage(server);
+    for (const auto &[userId, sockets] : server.online) {
+        for (Socket *ws : sockets) ws->send(message, uWS::OpCode::TEXT);
+    }
+    reply(res, "200 OK", json::object());
+}
+
 std::int64_t requestedId(const std::string &body) {
     const json input = json::parse(body, nullptr, false);
     if (!input.is_object() || !input.contains("id") || !input["id"].is_number_integer()) return 0;
@@ -645,6 +711,8 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
               [&server](auto *res, auto *req) { postRoute(server, res, req, registerPlayer); })
         .post("/api/factories/upgrade",
               [&server](auto *res, auto *req) { postRoute(server, res, req, upgradeFactory); })
+        .post("/api/chat",
+              [&server](auto *res, auto *req) { postRoute(server, res, req, say); })
         .post("/api/factories/worker",
               [&server](auto *res, auto *req) { postRoute(server, res, req, setWorker); })
         .post("/api/factories/close",
@@ -682,6 +750,7 @@ void run(Server &server, const std::map<std::string, Asset, std::less<>> &assets
                         try {
                             if (const auto user = server.db.findById(userId))
                                 ws->send(helloMessage(server, *user), uWS::OpCode::TEXT);
+                            ws->send(chatMessage(server), uWS::OpCode::TEXT);
                         } catch (const std::exception &error) {
                             // The next tick tries again.
                             std::fprintf(stderr, "%s\n", error.what());

@@ -62,6 +62,11 @@ on, an upgrade also takes tools or bricks, as much of it as of the others.
 | Ranch | wood, grain | tools | 2 |
 | Butcher | planks, stone | bricks | 2 |
 
+## Chat
+
+The server keeps the last 10 messages in memory only, so a restart clears them.
+A message has at most 140 characters, and a player can send one every 3 seconds.
+
 ## Artificial players
 
 With the server running, in another terminal:

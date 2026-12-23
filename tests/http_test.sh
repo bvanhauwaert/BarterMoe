@@ -167,6 +167,13 @@ trade 401 "warehouse without account" warehouses '{}'
 trade 409 "warehouse without land or gold" warehouses '{}' -b "$jar"
 trade 404 "close no warehouse" warehouses/close '{}' -b "$jar"
 
+expect 200 "chat script" "$base/chat.js"
+trade 401 "chat without account" chat '{"text":"hi"}'
+trade 400 "say nothing" chat '{"text":"   "}' -b "$jar"
+trade 400 "say too much" chat "{\"text\":\"$(printf '%0141d' 0)\"}" -b "$jar"
+trade 200 "say something" chat '{"text":"hi"}' -b "$jar"
+trade 429 "say it too soon" chat '{"text":"hi"}' -b "$jar"
+
 kill -0 $pid 2>/dev/null || { echo "FAIL server died"; failures=1; }
 if [ $failures -eq 0 ]; then
     echo "HTTP tests passed"

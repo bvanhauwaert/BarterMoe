@@ -1,4 +1,5 @@
 import { renderAuction, setupAuction } from './auction.js';
+import { setupChat, showChat } from './chat.js';
 import { marketChanged, setGoods, setupMarket } from './market.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -151,6 +152,7 @@ function render(user) {
 
 setupMarket({ api, formatAmount, render });
 setupAuction({ api, formatAmount, render });
+setupChat(api);
 
 function showGame(user) {
   status.hidden = true;  // only of use before the game is shown
@@ -166,6 +168,7 @@ function connect() {
 
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
+    if (message.type === 'chat') showChat(message.lines);
     if (message.type !== 'state') return;
     const { active, total } = message.players;
     $('#players').textContent = `(${active} ${active === 1 ? 'user' : 'users'} active out of ${total})`;

@@ -57,6 +57,7 @@ h2 {
   border-radius: 0.5rem;
 }
 
+#chat summary,
 #warehouses summary,
 #stock summary,
 #auction summary,
@@ -65,6 +66,7 @@ h2 {
   padding: 0.5rem 0;
 }
 
+#chat form,
 #auction form,
 #build form,
 #barter form {
@@ -80,6 +82,7 @@ select {
 }
 
 #bid-error:empty,
+#chat-error:empty,
 #warehouse-error:empty,
 #build-error:empty,
 #barter-notice:empty,
@@ -209,6 +212,7 @@ h3 {
 }
 
 #barter,
+#chat,
 #auction,
 #warehouses {
   margin-top: 0.75rem;
@@ -260,4 +264,16 @@ button {
   height: 1.25rem;
   min-height: 0;
   margin: 0;
+}
+
+#chat-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A long word wraps instead of widening the page. */
+#chat-lines li {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
 }
