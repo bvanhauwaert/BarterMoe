@@ -93,8 +93,10 @@ public:
                     std::string_view wantGood, const mpz_class &want, Matched *matched = nullptr);
     // Returns the goods. Only for the player's own offers.
     Trade cancelOffer(std::int64_t userId, std::int64_t offerId);
-    // Pays the seller and hands over the goods. "sellerId" is set if it happens.
-    Trade acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId);
+    // Takes as much of the offer as the player can pay for. "sellerId" and
+    // "filled" are set if it happens.
+    Trade acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId,
+                      Fill *filled = nullptr);
 
     // Offers that give one good for another, best price first. Kept in memory
     // until any offer changes, so the reference holds only until then.

@@ -47,15 +47,18 @@ function text(tag, content) {
 
 // Runs one trading request, then shows where things stand.
 async function trade(path, body, button) {
+  // The goods in the lists as the button was pressed: paid and received.
+  const give = form.elements.giveGood.value;
+  const want = form.elements.wantGood.value;
   button.disabled = true;
   error.textContent = '';
   notice.textContent = '';
   try {
     const { user, traded } = await tools.api(path, body);
     if (traded) {
-      // Only a posted offer reports this; its goods are still the ones chosen.
-      notice.textContent = `Matched: you gave ${tools.formatAmount(traded.paid)} ${body.giveGood} `
-        + `and got ${tools.formatAmount(traded.received)} ${body.wantGood}.`;
+      const what = path === '/api/offers' ? 'Matched' : 'Accepted';
+      notice.textContent = `${what}: you gave ${tools.formatAmount(traded.paid)} ${give} `
+        + `and got ${tools.formatAmount(traded.received)} ${want}.`;
     }
     tools.render(user);
     return true;

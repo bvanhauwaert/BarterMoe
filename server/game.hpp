@@ -199,6 +199,19 @@ inline Fill fillFrom(const mpz_class &restingGive, const mpz_class &restingWant,
     return {taken * price, taken * (restingGive / lots)};
 }
 
+// Accepting an offer with a budget that may not cover all of it: as many goods
+// as the budget buys, for the least that pays for them at the offer's price.
+// Parts of a good are lost to the accepter, so the seller never gets too little,
+// and whatever is left of the offer still adds up to what was asked.
+inline Fill acceptWith(const mpz_class &give, const mpz_class &want, const mpz_class &budget) {
+    if (budget >= want) return {want, give};
+    Fill fill;
+    fill.received = give * budget / want;
+    const mpz_class price = fill.received * want;
+    mpz_cdiv_q(fill.paid.get_mpz_t(), price.get_mpz_t(), give.get_mpz_t());
+    return fill;
+}
+
 // Land is auctioned in rounds, for gold. Players bid only against those who own
 // as many hectares as they do, and each such group can win one hectare.
 inline constexpr long kAuctionTicks = 4000;

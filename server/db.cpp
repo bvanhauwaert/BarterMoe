@@ -361,20 +361,29 @@ Trade Database::cancelOffer(std::int64_t userId, std::int64_t offerId) {
     return Trade::Done;
 }
 
-Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId) {
+Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int64_t &sellerId,
+                            Fill *filled) {
     Transaction transaction(db_);
     const auto offer = findOffer(offerId);
     if (!offer) return Trade::NoSuchOffer;
     if (offer->userId == userId) return Trade::OwnOffer;
 
     const mpz_class paying = amountOf(userId, offer->wantGood);
-    if (paying < offer->want) return Trade::NotEnough;
+    const Fill fill = acceptWith(offer->give, offer->want, paying);
+    if (fill.received == 0) return Trade::NotEnough;  // not even one of them
 
-    setAmount(userId, offer->wantGood, paying - offer->want);
-    setAmount(userId, offer->giveGood, amountOf(userId, offer->giveGood) + offer->give);
+    setAmount(userId, offer->wantGood, paying - fill.paid);
+    setAmount(userId, offer->giveGood, amountOf(userId, offer->giveGood) + fill.received);
     setAmount(offer->userId, offer->wantGood,
-              amountOf(offer->userId, offer->wantGood) + offer->want);
-    Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
+              amountOf(offer->userId, offer->wantGood) + fill.paid);
+    if (fill.received == offer->give) {
+        Statement(db_, "DELETE FROM offers WHERE id = ?").bind(offerId).step();
+    } else {
+        const mpz_class give = offer->give - fill.received;
+        const mpz_class want = offer->want - fill.paid;
+        Statement update(db_, "UPDATE offers SET give_amount = ?, want_amount = ? WHERE id = ?");
+        update.bind(give.get_str()).bind(want.get_str()).bind(offerId).step();
+    }
 
     discardOverflow(userId, offer->giveGood);
     discardOverflow(offer->userId, offer->wantGood);
@@ -382,6 +391,7 @@ Trade Database::acceptOffer(std::int64_t userId, std::int64_t offerId, std::int6
     transaction.commit();
     offersChanged();
     sellerId = offer->userId;
+    if (filled) *filled = fill;
     return Trade::Done;
 }
 

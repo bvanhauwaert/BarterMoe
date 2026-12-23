@@ -68,7 +68,7 @@ Ctrl+C. Run several at once for a livelier market.
 Environment variables:
 
 | Name | Default | Meaning |
-| --- | --- | --- | --- |
+| --- | --- | --- |
 | `BARTERMOE_DB` | `data/bartermoe.db` | SQLite database file |
 | `BARTERMOE_PORT` | `3000` | Port on 127.0.0.1 |
 | `BARTERMOE_SECURE_COOKIE` | off | Set to `1` when served over HTTPS |

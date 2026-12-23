@@ -465,8 +465,9 @@ void acceptOffer(Server &server, Response *res, const std::string &token, const 
     if (!user) return replyError(res, "401 Unauthorized", "Register first.");
 
     std::int64_t sellerId = 0;
-    const Trade result = server.db.acceptOffer(user->id, requestedId(body), sellerId);
     Matched matched;
+    const Trade result =
+        server.db.acceptOffer(user->id, requestedId(body), sellerId, &matched.total);
     if (result == Trade::Done) matched.sellers.insert(sellerId);
     replyTrade(server, res, user->id, result, matched);
 }

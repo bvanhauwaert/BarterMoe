@@ -106,6 +106,28 @@ int main() {
         CHECK(held(ben, "wood") == "10" && held(ben, "grain") == "95");
         CHECK(market.acceptOffer(ben, offer, seller) == Trade::NoSuchOffer);
 
+        // With too little for all of it, the accepter takes what they can pay for.
+        CHECK(acceptWith(10, 5, 100).received == 10 && acceptWith(10, 5, 100).paid == 5);
+        CHECK(acceptWith(100, 99, 50).received == 50 && acceptWith(100, 99, 50).paid == 50);
+        CHECK(acceptWith(3, 10, 9).received == 2 && acceptWith(3, 10, 9).paid == 7);
+        CHECK(acceptWith(100, 1, 0).received == 0);
+        CHECK(market.postOffer(ann, "wood", 40, "grain", 190) == Trade::Done);
+        const auto big = market.offersBy(ann).at(0).id;
+        Fill filled;
+        CHECK(market.acceptOffer(ben, big, seller, &filled) == Trade::Done);
+        CHECK(filled.paid == 95 && filled.received == 20);
+        CHECK(held(ben, "grain") == "0" && held(ben, "wood") == "30");
+        CHECK(held(ann, "grain") == "100" && held(ann, "wood") == "50");
+        CHECK(market.offersBy(ann).at(0).give == 20 && market.offersBy(ann).at(0).want == 95);
+        CHECK(market.cancelOffer(ann, big) == Trade::Done);
+        // Back to where the next checks start.
+        market.update([&](World &world) {
+            world[ann].inventory["wood"] = 90;
+            world[ann].inventory["grain"] = 5;
+            world[ben].inventory["wood"] = 10;
+            world[ben].inventory["grain"] = 95;
+        });
+
         // Too poor to pay: nothing moves.
         CHECK(market.postOffer(ann, "wood", 1, "grain", 1000) == Trade::Done);
         const auto dear = market.offersBy(ann).at(0).id;
